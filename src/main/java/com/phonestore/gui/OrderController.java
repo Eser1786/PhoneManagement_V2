@@ -24,6 +24,12 @@ import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.print.PageLayout;
+import javafx.print.PrinterJob;
+import javafx.scene.control.Alert;
+import javafx.scene.text.Font;
+import javafx.scene.text.Text;
+import javafx.stage.FileChooser;
 
 import java.math.BigDecimal;
 import java.net.URL;
@@ -37,6 +43,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.function.Function;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 /**
  * Màn hình Quản lý đơn hàng (Order.fxml): danh sách, lọc, xem chi tiết,
@@ -294,6 +304,7 @@ public class OrderController implements Initializable {
 
         TextArea area = new TextArea(buildInvoiceText(o, lines));
         area.setEditable(false);
+        area.setFont(Font.font("Monospaced", 13));
         area.setPrefSize(520, 380);
 
         Button copy = new Button("Sao chép nội dung");
@@ -303,8 +314,61 @@ public class OrderController implements Initializable {
             cc.putString(area.getText());
             Clipboard.getSystemClipboard().setContent(cc);
         });
-        pane.setContent(new VBox(10, area, copy));
+
+        Button save = new Button("Lưu file (.txt)");
+        save.getStyleClass().add("ord-outline-btn");
+        save.setOnAction(e -> saveInvoiceToFile(area, o.id()));
+
+        Button print = new Button("In hóa đơn");
+        print.getStyleClass().add("ord-outline-btn");
+        print.setOnAction(e -> printInvoice(area));
+
+        HBox actions = new HBox(10, copy, save, print);
+        pane.setContent(new VBox(10, area, actions));
         dlg.showAndWait();
+    }
+
+    private void saveInvoiceToFile(TextArea area, int orderId) {
+        FileChooser fc = new FileChooser();
+        fc.setTitle("Lưu hóa đơn");
+        fc.setInitialFileName("HoaDon_DH" + orderId + ".txt");
+        fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text (*.txt)", "*.txt"));
+
+        File file = fc.showSaveDialog(area.getScene().getWindow());
+        if (file == null) return; // bấm Hủy
+
+        try {
+            // Thêm BOM (\uFEFF) để Notepad hiển thị đúng tiếng Việt
+            Files.writeString(file.toPath(), "\uFEFF" + area.getText(), StandardCharsets.UTF_8);
+            new Alert(Alert.AlertType.INFORMATION,
+                    "Đã lưu hóa đơn tại:\n" + file.getAbsolutePath()).showAndWait();
+        } catch (IOException ex) {
+            new Alert(Alert.AlertType.ERROR, "Không thể lưu file: " + ex.getMessage()).showAndWait();
+        }
+    }
+
+    private void printInvoice(TextArea area) {
+        PrinterJob job = PrinterJob.createPrinterJob();
+        if (job == null) {
+            new Alert(Alert.AlertType.ERROR, "Không tìm thấy máy in nào trên hệ thống.").showAndWait();
+            return;
+        }
+        if (!job.showPrintDialog(area.getScene().getWindow())) {
+            job.cancelJob();
+            return;
+        }
+
+        PageLayout layout = job.getJobSettings().getPageLayout();
+        Text node = new Text(area.getText());
+        node.setFont(Font.font("Monospaced", 11));
+        node.setWrappingWidth(layout.getPrintableWidth());
+
+        if (job.printPage(layout, node)) {
+            job.endJob();
+        } else {
+            new Alert(Alert.AlertType.ERROR, "In thất bại.").showAndWait();
+            job.cancelJob();
+        }
     }
 
     private String buildInvoiceText(OrderRow o, List<OrderLine> lines) {
