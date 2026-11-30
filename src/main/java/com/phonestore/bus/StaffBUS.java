@@ -216,19 +216,24 @@ public class StaffBUS {
         return existing;
     }
 
-    /** Xóa nhân viên (giữ lại tài khoản). Báo lỗi rõ ràng thay vì chỉ trả false. */
+   /** Xóa nhân viên và tài khoản đăng nhập liên kết. */
     public void removeStaff(int staffId) {
         authBUS.requirePermission(PermissionNames.MANAGE_USERS);
+
         StaffDTO staff = staffDAO.findById(staffId);
         if (staff == null) {
             throw new BusinessException("Không tìm thấy nhân viên cần xóa");
         }
+
         UserDTO me = authBUS.getCurrentUser();
         if (me != null && me.getUserId() == staff.getUserId()) {
-            throw new BusinessException("Bạn không thể xóa nhân viên gắn với tài khoản đang đăng nhập");
+            throw new BusinessException(
+                    "Bạn không thể xóa nhân viên gắn với tài khoản đang đăng nhập");
         }
-        if (!staffDAO.delete(staffId)) {
-            throw new BusinessException("Không thể xóa nhân viên. Nhân viên này có thể đã lập đơn hàng.");
+
+        if (!userDAO.delete(staff.getUserId())) {
+            throw new BusinessException(
+                    "Không thể xóa tài khoản. Nhân viên này có thể đã lập đơn hàng.");
         }
     }
 

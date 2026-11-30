@@ -17,9 +17,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
-import javafx.scene.control.RadioButton;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -34,7 +32,6 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -210,10 +207,11 @@ public class StaffController {
 
         // Với "Thêm": cần danh sách vai trò và tài khoản còn trống
         List<RoleDTO> roles = new ArrayList<>();
-        List<UserDTO> freeUsers = new ArrayList<>();
         if (!isEdit) {
             try {
-                loadAccountChoices(roles, freeUsers);
+                roles.addAll(userBUS.getAllRoles().stream()
+                        .filter(r -> !"Customer".equalsIgnoreCase(r.getRoleName()))
+                        .toList());
             } catch (BusinessException e) {
                 showError(e.getMessage());
                 return;
@@ -255,14 +253,6 @@ public class StaffController {
         FormUtil.addRow(person, 4, "Lương (VNĐ) *", salary);
         FormUtil.addRow(person, 5, "Ngày vào làm *", hireDate);
 
-        // ---------- phần tài khoản (chỉ dùng khi Thêm) ----------
-        ToggleGroup modeGroup = new ToggleGroup();
-        RadioButton rbNew = new RadioButton("Tạo tài khoản mới");
-        RadioButton rbExisting = new RadioButton("Gắn tài khoản có sẵn");
-        rbNew.setToggleGroup(modeGroup);
-        rbExisting.setToggleGroup(modeGroup);
-        rbNew.setSelected(true);
-
         TextField username = new TextField();
         username.setPromptText("3-50 ký tự: chữ, số, . _ -");
         PasswordField password = new PasswordField();
@@ -277,25 +267,10 @@ public class StaffController {
         roles.stream().filter(r -> "Staff".equalsIgnoreCase(r.getRoleName()))
                 .findFirst().ifPresent(cboRole::setValue);
 
-        ComboBox<UserDTO> cboUser = new ComboBox<>();
-        cboUser.setMaxWidth(Double.MAX_VALUE);
-        cboUser.setPromptText(freeUsers.isEmpty() ? "Không có tài khoản trống" : "Chọn tài khoản");
-        cboUser.setConverter(new StringConverter<UserDTO>() {
-            @Override public String toString(UserDTO u) {
-                return u == null ? "" : u.getUsername() + " – " + nz(u.getFullName());
-            }
-            @Override public UserDTO fromString(String s) { return null; }
-        });
-        cboUser.getItems().setAll(freeUsers);
-        rbExisting.setDisable(freeUsers.isEmpty());
-
         GridPane gridNew = FormUtil.newForm();
         FormUtil.addRow(gridNew, 0, "Tên đăng nhập *", username);
         FormUtil.addRow(gridNew, 1, "Mật khẩu *", password);
         FormUtil.addRow(gridNew, 2, "Vai trò *", cboRole);
-
-        GridPane gridOld = FormUtil.newForm();
-        FormUtil.addRow(gridOld, 0, "Tài khoản *", cboUser);
 
         Label sectionTitle = new Label("TÀI KHOẢN ĐĂNG NHẬP");
         sectionTitle.getStyleClass().add("crud-section-title");
@@ -313,25 +288,7 @@ public class StaffController {
             note.setWrapText(true);
             content.getChildren().addAll(acc, note);
         } else {
-            // Chọn "gắn tài khoản có sẵn" thì họ tên/email/SĐT lấy theo tài khoản đó
-            Runnable syncMode = () -> {
-                boolean useExisting = rbExisting.isSelected();
-                gridNew.setVisible(!useExisting);
-                gridNew.setManaged(!useExisting);
-                gridOld.setVisible(useExisting);
-                gridOld.setManaged(useExisting);
-                fullName.setDisable(useExisting);
-                email.setDisable(useExisting);
-                phone.setDisable(useExisting);
-                UserDTO u = useExisting ? cboUser.getValue() : null;
-                fullName.setText(u == null ? "" : nz(u.getFullName()));
-                email.setText(u == null ? "" : nz(u.getEmail()));
-                phone.setText(u == null ? "" : nz(u.getPhone()));
-            };
-            modeGroup.selectedToggleProperty().addListener((o, a, b) -> syncMode.run());
-            cboUser.valueProperty().addListener((o, a, b) -> syncMode.run());
-            syncMode.run();
-            content.getChildren().addAll(new HBox(16, rbNew, rbExisting), gridNew, gridOld);
+            content.getChildren().add(gridNew);
         }
         content.getChildren().add(error);
 
@@ -356,15 +313,6 @@ public class StaffController {
                         if (isEdit) {
                             staffBUS.updateStaffWithUserInfo(existing.staff().getStaffId(),
                                     fullName.getText(), email.getText(), phone.getText(), pos, sal, hire);
-                        } else if (rbExisting.isSelected()) {
-                            UserDTO u = cboUser.getValue();
-                            if (u == null) return "Vui lòng chọn tài khoản cần gắn.";
-                            StaffDTO s = new StaffDTO();
-                            s.setUserId(u.getUserId());
-                            s.setPosition(pos.trim());
-                            s.setSalary(sal);
-                            s.setHireDate(hire);
-                            staffBUS.addStaff(s);
                         } else {
                             RoleDTO role = cboRole.getValue();
                             staffBUS.addStaffWithNewAccount(fullName.getText(), email.getText(),
@@ -382,28 +330,6 @@ public class StaffController {
         if (saved) reload();
     }
 
-    // Vai trò (bỏ Customer) và tài khoản chưa gắn nhân viên nào (bỏ tài khoản khách hàng)
-    private void loadAccountChoices(List<RoleDTO> roles, List<UserDTO> freeUsers) {
-        Integer customerRoleId = null;
-        for (RoleDTO r : userBUS.getAllRoles()) {
-            if ("Customer".equalsIgnoreCase(r.getRoleName())) {
-                customerRoleId = r.getRoleId();
-            } else {
-                roles.add(r);
-            }
-        }
-        Set<Integer> linked = new HashSet<>();
-        for (StaffRow row : rows) {
-            linked.add(row.staff().getUserId());
-        }
-        for (UserDTO u : userBUS.getAllUsers()) {
-            boolean isCustomer = customerRoleId != null && customerRoleId.equals(u.getRoleId());
-            if (!linked.contains(u.getUserId()) && !isCustomer) {
-                freeUsers.add(u);
-            }
-        }
-    }
-
     private List<String> positionSuggestions() {
         Set<String> set = new LinkedHashSet<>(DEFAULT_POSITIONS);
         for (StaffRow r : rows) {
@@ -418,8 +344,8 @@ public class StaffController {
 
     private void deleteStaff(StaffRow r) {
         boolean ok = AlertUtil.showConfirm("Xác nhận xóa",
-                "Xóa nhân viên \"" + r.fullName() + "\"?\n"
-                        + "Tài khoản đăng nhập vẫn được giữ lại, hãy khóa tài khoản nếu không cho họ đăng nhập nữa.");
+        "Xóa nhân viên \"" + r.fullName() + "\"?\n"
+                + "Tài khoản đăng nhập liên kết cũng sẽ bị xóa khỏi hệ thống. Thao tác này không thể hoàn tác.");
         if (!ok) return;
         try {
             staffBUS.removeStaff(r.staff().getStaffId());
