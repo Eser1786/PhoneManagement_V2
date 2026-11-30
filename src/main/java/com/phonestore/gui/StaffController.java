@@ -9,6 +9,8 @@ import com.phonestore.exception.BusinessException;
 import com.phonestore.gui.component.CrudPanel;
 import com.phonestore.gui.component.FormUtil;
 import com.phonestore.util.AlertUtil;
+import com.phonestore.util.SessionManager;
+
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
@@ -190,9 +192,28 @@ public class StaffController {
     }
 
     private Node buildStatusBadge(StaffRow r) {
-        boolean active = r.user() != null && r.user().isActive();
-        Label badge = new Label(active ? "Đang hoạt động" : "Đã khóa");
-        badge.getStyleClass().addAll("crud-badge", active ? "crud-badge-ok" : "crud-badge-off");
+        UserDTO user = r.user();
+
+        String status;
+        String style;
+
+        if (user == null || !user.isActive()) {
+            status = "Đã khóa";
+            style = "crud-badge-off";
+        } else {
+            UserDTO currentUser = SessionManager.getCurrentUser();
+
+            if (currentUser != null && currentUser.getUserId() == user.getUserId()) {
+                status = "Online";
+                style = "crud-badge-ok";
+            } else {
+                status = "Offline";
+                style = "crud-badge-idle";
+            }
+        }
+
+        Label badge = new Label(status);
+        badge.getStyleClass().addAll("crud-badge", style);
         return badge;
     }
 
