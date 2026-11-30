@@ -419,7 +419,7 @@ public class OrderController implements Initializable {
 
     private String buildInvoiceText(OrderRow o, List<OrderLine> lines) {
         StringBuilder sb = new StringBuilder();
-        sb.append("        PHONE MANAGEMENT - HÓA ĐƠN BÁN HÀNG\n");
+        sb.append("        TASPT - HÓA ĐƠN BÁN HÀNG\n");
         sb.append("--------------------------------------------\n");
         sb.append("Mã đơn     : DH").append(o.id()).append('\n');
         sb.append("Ngày       : ").append(o.date() == null ? "" : o.date().format(DATETIME)).append('\n');

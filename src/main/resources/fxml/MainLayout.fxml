@@ -22,7 +22,7 @@
                     <Label styleClass="sidebar-logo-text" text="T" />
                 </StackPane>
                 <VBox alignment="CENTER_LEFT" spacing="1.0">
-                    <Label styleClass="sidebar-shop-name" text="TÊN SHOP" />
+                    <Label styleClass="sidebar-shop-name" text="TASPT" />
                     <Label styleClass="sidebar-shop-sub" text="QUẢN TRỊ CỬA HÀNG" />
                 </VBox>
             </HBox>

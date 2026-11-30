@@ -1,10 +1,10 @@
 package com.phonestore.util;
 
+import java.math.BigDecimal;
+
 import com.phonestore.dto.InvoiceDTO;
 import com.phonestore.dto.OrderDetailItemDTO;
 import com.phonestore.dto.OrderListItemDTO;
-
-import java.math.BigDecimal;
 
 /**
  * Dựng hóa đơn dạng chữ (rộng 48 cột, dùng font monospace) từ InvoiceDTO, để in hoặc hiện
@@ -17,7 +17,7 @@ import java.math.BigDecimal;
  */
 public final class InvoiceFormatter {
 
-    public static final String STORE_NAME = "CỬA HÀNG ĐIỆN THOẠI";
+    public static final String STORE_NAME = "TASPT";
     private static final int WIDTH = 48;
     private static final String LINE = "-".repeat(WIDTH);
 

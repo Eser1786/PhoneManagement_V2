@@ -25,7 +25,7 @@
                 <StackPane styleClass="brand-logo-box">
                     <Label text="T" styleClass="brand-logo-letter"/>
                 </StackPane>
-                <Label text="TÊN SHOP" styleClass="brand-name"/>
+                <Label text="TASPT" styleClass="brand-name"/>
             </HBox>
             <Label text="Quản lý cửa hàng điện thoại&#10;gọn gàng, rõ ràng" styleClass="brand-tagline"/>
         </VBox>
