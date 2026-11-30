@@ -83,6 +83,11 @@ public class UserRoleController {
         panel.setFlat(true);
         panel.setNumberedPager(true);
         panel.setRowHeight(68);
+        
+        panel.setMinHeight(0);
+        panel.setMaxHeight(Double.MAX_VALUE);
+        body.setMinHeight(0);
+
         panel.getStyleClass().add("user-role-panel");
         panel.setOnCountChanged(n -> lblCount.setText(n + " tài khoản"));
         panel.setExtraFilter(r -> {

@@ -89,6 +89,7 @@ public class CrudPanel<T> extends VBox {
         table.getStyleClass().add("crud-table");
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
         table.setFixedCellSize(60);
+        table.setFixedCellSize(60);
         table.setPlaceholder(new Label("Chưa có dữ liệu"));
         VBox.setVgrow(table, Priority.ALWAYS);
 

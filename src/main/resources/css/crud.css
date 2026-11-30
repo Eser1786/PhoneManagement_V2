@@ -199,6 +199,10 @@
 .crud-badge { -fx-background-radius: 999; -fx-padding: 4 12; -fx-font-size: 12px; }
 .crud-badge-ok  { -fx-background-color: #d9f5e0; -fx-text-fill: #1f7a3a; }
 .crud-badge-off { -fx-background-color: #fde8e8; -fx-text-fill: #b4234a; }
+.crud-badge-idle {
+    -fx-background-color: #eef0f3;
+    -fx-text-fill: #667085;
+}
 
 /* Hộp thoại: ô chọn, ô ngày, tiêu đề nhóm */
 .crud-dialog .combo-box-base {
