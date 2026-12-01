@@ -15,45 +15,33 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Truy cập bảng Products và truy vấn danh sách sản phẩm (join với ProductSpecs,
- * Brands, Categories).
- *
- * DAO chỉ chứa SQL, không kiểm tra nghiệp vụ. Mọi lỗi SQL được ném ra
- * (SQLException) để lớp BUS xử lý.
- *
- * Lưu ý khi xóa: ProductSpecs bị xóa theo (ON DELETE CASCADE), nhưng nếu một
- * phiên bản đã nằm trong OrderDetails thì MySQL sẽ từ chối. Ở lớp BUS nên dùng
- * "xóa mềm" (đổi status thành 'Ngừng kinh doanh') cho sản phẩm đã từng bán.
- */
 public class ProductDAO {
 
-    /** Phần SELECT/JOIN dùng cho search(). LEFT JOIN vì brand_id/category_id cho phép NULL. */
     private static final String SEARCH_BASE =
-            "SELECT s.spec_id, p.product_id, p.name AS product_name, "
+            "SELECT s.spec_id, p.product_id, p.name AS product_name, p.image_url, "
                     + "b.brand_name, c.category_name, "
-                    + "s.price, s.stock_quantity, s.ram, s.storage, s.color, s.status "
+                    + "s.price, s.stock_quantity, s.ram, s.storage, s.color, "
+                    + "s.screen_size, s.processor, s.battery, s.camera_main, s.status "
                     + "FROM ProductSpecs s "
                     + "JOIN Products p ON p.product_id = s.product_id "
                     + "LEFT JOIN Brands b ON b.brand_id = p.brand_id "
                     + "LEFT JOIN Categories c ON c.category_id = p.category_id "
                     + "WHERE 1 = 1";
 
-    /** Thêm sản phẩm, trả về product_id mới (hoặc -1 nếu không lấy được khóa). */
     public int insert(ProductDTO p) throws SQLException {
         try (Connection conn = DBConnection.getConnection()) {
             return insert(conn, p);
         }
     }
 
-    /** Như insert(p) nhưng dùng Connection của transaction bên ngoài. */
     public int insert(Connection conn, ProductDTO p) throws SQLException {
-        String sql = "INSERT INTO Products(name, brand_id, category_id, description) VALUES (?, ?, ?, ?)";
+        String sql = "INSERT INTO Products(name, brand_id, category_id, description, image_url) VALUES (?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, p.getName());
             ps.setInt(2, p.getBrandId());
             ps.setInt(3, p.getCategoryId());
             ps.setString(4, p.getDescription());
+            ps.setString(5, p.getImageUrl());
             ps.executeUpdate();
             try (ResultSet keys = ps.getGeneratedKeys()) {
                 return keys.next() ? keys.getInt(1) : -1;
@@ -61,11 +49,6 @@ public class ProductDAO {
         }
     }
 
-    /**
-     * Thêm sản phẩm cùng các phiên bản trong MỘT transaction. Phiên bản có tồn kho ban đầu > 0
-     * được ghi thêm một dòng Inventory "Nhập kho" ("Tồn kho ban đầu"). Lỗi ở đâu cũng rollback hết.
-     * Trả về product_id mới.
-     */
     public int insertWithSpecs(ProductDTO product, List<ProductSpecDTO> specs, ProductSpecDAO specDAO)
             throws SQLException {
         try (Connection conn = DBConnection.getConnection()) {
@@ -91,12 +74,11 @@ public class ProductDAO {
         }
     }
 
-    /** Sản phẩm đã có phiên bản nằm trong đơn hàng hoặc lịch sử kho chưa (nếu có thì chỉ được xóa mềm). */
     public boolean hasHistory(int productId) throws SQLException {
         String sql = "SELECT EXISTS(SELECT 1 FROM OrderDetails od JOIN ProductSpecs s ON s.spec_id = od.spec_id "
                 + "WHERE s.product_id = ?) "
                 + "OR EXISTS(SELECT 1 FROM Inventory i JOIN ProductSpecs s ON s.spec_id = i.spec_id "
-                + "WHERE s.product_id = ? AND i.notes <> ?)";
+                + "WHERE s.product_id = ? AND (i.notes IS NULL OR i.notes <> ?))";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, productId);
@@ -109,7 +91,6 @@ public class ProductDAO {
         }
     }
 
-    /** Xóa cứng sản phẩm chưa từng phát sinh giao dịch: xóa Inventory ban đầu rồi xóa Products (Specs xóa theo). */
     public boolean deleteWithInitialInventory(int productId) throws SQLException {
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
@@ -140,7 +121,6 @@ public class ProductDAO {
         }
     }
 
-    /** Ngừng kinh doanh mọi phiên bản của sản phẩm (xóa mềm). */
     public int discontinue(int productId) throws SQLException {
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement("UPDATE ProductSpecs SET status = ? WHERE product_id = ?")) {
@@ -150,9 +130,8 @@ public class ProductDAO {
         }
     }
 
-    /** Cập nhật sản phẩm theo productId. Trả về true nếu có dòng được cập nhật. */
     public boolean update(ProductDTO p) throws SQLException {
-        String sql = "UPDATE Products SET name = ?, brand_id = ?, category_id = ?, description = ? "
+        String sql = "UPDATE Products SET name = ?, brand_id = ?, category_id = ?, description = ?, image_url = ? "
                 + "WHERE product_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -160,12 +139,12 @@ public class ProductDAO {
             ps.setInt(2, p.getBrandId());
             ps.setInt(3, p.getCategoryId());
             ps.setString(4, p.getDescription());
-            ps.setInt(5, p.getProductId());
+            ps.setString(5, p.getImageUrl());
+            ps.setInt(6, p.getProductId());
             return ps.executeUpdate() > 0;
         }
     }
 
-    /** Xóa sản phẩm (kèm các phiên bản ProductSpecs của nó). Trả về true nếu có dòng bị xóa. */
     public boolean delete(int productId) throws SQLException {
         String sql = "DELETE FROM Products WHERE product_id = ?";
         try (Connection conn = DBConnection.getConnection();
@@ -175,9 +154,8 @@ public class ProductDAO {
         }
     }
 
-    /** Tìm theo id. Trả về null nếu không có. */
     public ProductDTO findById(int productId) throws SQLException {
-        String sql = "SELECT product_id, name, brand_id, category_id, description "
+        String sql = "SELECT product_id, name, brand_id, category_id, description, image_url "
                 + "FROM Products WHERE product_id = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -188,9 +166,8 @@ public class ProductDAO {
         }
     }
 
-    /** Lấy tất cả sản phẩm (chỉ bảng Products, không kèm cấu hình). */
     public List<ProductDTO> findAll() throws SQLException {
-        String sql = "SELECT product_id, name, brand_id, category_id, description "
+        String sql = "SELECT product_id, name, brand_id, category_id, description, image_url "
                 + "FROM Products ORDER BY name";
         List<ProductDTO> result = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
@@ -203,11 +180,6 @@ public class ProductDAO {
         return result;
     }
 
-    /**
-     * Tìm kiếm, lọc theo hãng / loại / khoảng giá / trạng thái / từ khóa tên.
-     * Mỗi dòng kết quả là một phiên bản (ProductSpecs) kèm tên hãng, tên loại.
-     * Filter null hoặc field null nghĩa là không lọc theo điều kiện đó.
-     */
     public List<ProductListItemDTO> search(ProductFilter f) throws SQLException {
         StringBuilder sql = new StringBuilder(SEARCH_BASE);
         List<Object> params = new ArrayList<>();
@@ -242,7 +214,7 @@ public class ProductDAO {
                 params.add(f.getMaxStock());
             }
         }
-        sql.append(" ORDER BY p.name, s.price");
+        sql.append(" ORDER BY p.product_id DESC, s.price ASC");
 
         List<ProductListItemDTO> result = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection();
@@ -259,8 +231,6 @@ public class ProductDAO {
         return result;
     }
 
-    // ---------------------------------------------------------------- helpers
-
     private ProductDTO mapRow(ResultSet rs) throws SQLException {
         ProductDTO p = new ProductDTO();
         p.setProductId(rs.getInt("product_id"));
@@ -268,6 +238,7 @@ public class ProductDAO {
         p.setBrandId(rs.getInt("brand_id"));
         p.setCategoryId(rs.getInt("category_id"));
         p.setDescription(rs.getString("description"));
+        p.setImageUrl(rs.getString("image_url"));
         return p;
     }
 
@@ -276,6 +247,7 @@ public class ProductDAO {
         item.setSpecId(rs.getInt("spec_id"));
         item.setProductId(rs.getInt("product_id"));
         item.setProductName(rs.getString("product_name"));
+        item.setImageUrl(rs.getString("image_url"));
         item.setBrandName(rs.getString("brand_name"));
         item.setCategoryName(rs.getString("category_name"));
         item.setPrice(rs.getBigDecimal("price"));
@@ -283,11 +255,14 @@ public class ProductDAO {
         item.setRam(rs.getString("ram"));
         item.setStorage(rs.getString("storage"));
         item.setColor(rs.getString("color"));
+        item.setScreenSize(rs.getString("screen_size"));
+        item.setProcessor(rs.getString("processor"));
+        item.setBattery(rs.getString("battery"));
+        item.setCameraMain(rs.getString("camera_main"));
         item.setStatus(rs.getString("status"));
         return item;
     }
 
-    /** Thoát các ký tự đặc biệt của LIKE để từ khóa chứa % hoặc _ vẫn tìm đúng. */
     private static String escapeLike(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }

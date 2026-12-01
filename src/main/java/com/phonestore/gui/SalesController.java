@@ -1,10 +1,15 @@
 package com.phonestore.gui;
 
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import com.phonestore.bus.CategoryBUS;
 import com.phonestore.bus.CustomerBUS;
@@ -23,17 +28,26 @@ import com.phonestore.util.SessionManager;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.util.StringConverter;
 
 public class SalesController {
@@ -45,7 +59,8 @@ public class SalesController {
     @FXML private TextField txtSearchProduct;
     @FXML private ComboBox<CategoryDTO> cbCategoryFilter;
     @FXML private TableView<ProductListItemDTO> tblCatalog;
-    @FXML private TableColumn<ProductListItemDTO, String> colCatName;
+    @FXML private TableColumn<ProductListItemDTO, ProductListItemDTO> colCatImage;
+    @FXML private TableColumn<ProductListItemDTO, ProductListItemDTO> colCatName;
     @FXML private TableColumn<ProductListItemDTO, String> colCatPrice;
     @FXML private TableColumn<ProductListItemDTO, Integer> colCatStock;
     @FXML private TableColumn<ProductListItemDTO, Void> colCatAction;
@@ -57,6 +72,7 @@ public class SalesController {
     @FXML private TableColumn<CartItem, Void> colCartAction;
 
     @FXML private ComboBox<CustomerDTO> cbCustomer;
+    @FXML private Label lblCustomerTierInfo;
     @FXML private ComboBox<String> cbPaymentMethod;
     @FXML private TextField txtDiscountPercent;
     @FXML private TextField txtOrderNote;
@@ -84,7 +100,7 @@ public class SalesController {
 
         txtSearchProduct.textProperty().addListener((obs, o, n) -> loadCatalogData());
         cbCategoryFilter.setOnAction(e -> loadCatalogData());
-        txtDiscountPercent.textProperty().addListener((obs, o, n) -> updateCartTotal());
+        cbCustomer.valueProperty().addListener((obs, oldCus, newCus) -> applyAutoDiscountByCustomer(newCus));
         txtCashPaid.textProperty().addListener((obs, o, n) -> calculateChange());
         cbPaymentMethod.setOnAction(e -> calculateChange());
     }
@@ -96,15 +112,90 @@ public class SalesController {
                 cbPaymentMethod.getSelectionModel().selectFirst();
             }
         }
+        applyAutoDiscountByCustomer(null);
+    }
+
+    private void applyAutoDiscountByCustomer(CustomerDTO customer) {
+        BigDecimal discount = BigDecimal.ZERO;
+        if (customer == null) {
+            if (lblCustomerTierInfo != null) {
+                lblCustomerTierInfo.setText("Khách vãng lai (0%)");
+            }
+        } else {
+            String level = safeStr(customer.getMembershipLevel());
+            if (level.isBlank()) level = "Bronze";
+            discount = CustomerBUS.getDiscountPercentByLevel(level);
+            if (lblCustomerTierInfo != null) {
+                lblCustomerTierInfo.setText("Hạng " + level + " — Giảm " + discount.stripTrailingZeros().toPlainString() + "%");
+            }
+        }
+        if (txtDiscountPercent != null) {
+            txtDiscountPercent.setText(discount.stripTrailingZeros().toPlainString());
+        }
+        updateCartTotal();
     }
 
     private void initCatalogColumns() {
-        colCatName.setCellValueFactory(cellData -> {
-            ProductListItemDTO item = cellData.getValue();
-            return new ReadOnlyObjectWrapper<>(
-                    item.getProductName() + " - " + safeStr(item.getRam()) + "/" + safeStr(item.getStorage())
-            );
+        // Cột hình ảnh sản phẩm
+        colCatImage.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue()));
+        colCatImage.setCellFactory(col -> new TableCell<>() {
+            private final ImageView imageView = new ImageView();
+            {
+                imageView.setFitWidth(46);
+                imageView.setFitHeight(46);
+                imageView.setPreserveRatio(true);
+            }
+
+            @Override
+            protected void updateItem(ProductListItemDTO item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setGraphic(null);
+                } else {
+                    Image img = resolveProductImage(item.getImageUrl());
+                    if (img != null) {
+                        imageView.setImage(img);
+                        setGraphic(imageView);
+                    } else {
+                        Label placeholder = new Label("📱");
+                        placeholder.setStyle("-fx-font-size: 22px;");
+                        setGraphic(placeholder);
+                    }
+                    setAlignment(Pos.CENTER);
+                }
+            }
         });
+
+        // Cột Tên + Màu sắc + Cấu hình đầy đủ
+        colCatName.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue()));
+        colCatName.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(ProductListItemDTO item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setGraphic(null);
+                    setText(null);
+                } else {
+                    String title = item.getProductName() + " (" + safeStr(item.getRam()) + "/" + safeStr(item.getStorage())
+                            + (safeStr(item.getColor()).isBlank() ? "" : " - " + item.getColor()) + ")";
+                    Label lblTitle = new Label(title);
+                    lblTitle.setStyle("-fx-font-weight: bold; -fx-font-size: 13px;");
+
+                    String sub = String.format("%s | %s | Pin %s | Cam %s",
+                            safeStr(item.getProcessor()),
+                            safeStr(item.getScreenSize()),
+                            safeStr(item.getBattery()),
+                            safeStr(item.getCameraMain()));
+                    Label lblSub = new Label(sub);
+                    lblSub.setStyle("-fx-font-size: 11px; -fx-text-fill: #64748b;");
+
+                    VBox box = new VBox(2, lblTitle, lblSub);
+                    box.setPadding(new Insets(3, 0, 3, 0));
+                    setGraphic(box);
+                }
+            }
+        });
+
         colCatPrice.setCellValueFactory(cellData ->
                 new ReadOnlyObjectWrapper<>(FormatUtil.formatCurrency(cellData.getValue().getPrice())));
         colCatPrice.setStyle("-fx-alignment: CENTER-RIGHT;");
@@ -138,6 +229,23 @@ public class SalesController {
                 }
             }
         });
+    }
+
+    private Image resolveProductImage(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) return null;
+        try {
+            String cleanPath = imageUrl.startsWith("/") ? imageUrl.substring(1) : imageUrl;
+            Path localFile = Paths.get("src", "main", "resources").resolve(cleanPath);
+            if (Files.exists(localFile)) {
+                return new Image(localFile.toUri().toString(), 46, 46, true, true);
+            }
+            InputStream is = getClass().getResourceAsStream(imageUrl.startsWith("/") ? imageUrl : "/" + imageUrl);
+            if (is != null) {
+                return new Image(is, 46, 46, true, true);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private void initCartColumns() {
@@ -261,8 +369,7 @@ public class SalesController {
                 @Override
                 public String toString(CustomerDTO c) {
                     if (c == null) return "Khách vãng lai";
-                    String label = formatCustomerLabel(c);
-                    return label;
+                    return formatCustomerLabel(c);
                 }
 
                 @Override
@@ -271,7 +378,6 @@ public class SalesController {
                 }
             });
         } catch (BusinessException ignored) {
-            // Nếu tài khoản hiện tại chưa có quyền MANAGE_CUSTOMERS, vẫn cho bán khách vãng lai
             cbCustomer.setItems(FXCollections.observableArrayList((CustomerDTO) null));
             cbCustomer.getSelectionModel().selectFirst();
         } catch (Exception e) {
@@ -280,16 +386,76 @@ public class SalesController {
     }
 
     private String formatCustomerLabel(CustomerDTO c) {
-        try {
+        String name = safeStr(c.getFullName());
+        String phone = safeStr(c.getPhone());
+        if (name.isBlank()) {
             UserDTO u = customerBUS.getUserOfCustomer(c);
-            if (u != null && u.getFullName() != null && !u.getFullName().isBlank()) {
-                String phone = (u.getPhone() != null && !u.getPhone().isBlank()) ? " - " + u.getPhone() : "";
-                return "#" + c.getCustomerId() + " - " + u.getFullName() + phone;
+            if (u != null) {
+                name = safeStr(u.getFullName());
+                if (phone.isBlank()) phone = safeStr(u.getPhone());
             }
-        } catch (Exception ignored) {
         }
-        String city = (c.getCity() != null && !c.getCity().isBlank()) ? " (" + c.getCity() + ")" : "";
-        return "Khách #" + c.getCustomerId() + city;
+        String level = safeStr(c.getMembershipLevel());
+        String tierTag = level.isBlank() ? "" : " [" + level + "]";
+        if (!name.isBlank()) {
+            return name + (phone.isBlank() ? "" : " - " + phone) + tierTag;
+        }
+        return "Khách #" + c.getCustomerId() + tierTag;
+    }
+
+    /** Tạo nhanh khách hàng ngay tại quầy thu ngân POS (không cần thoát màn hình). */
+    @FXML
+    private void onQuickAddCustomer() {
+        Dialog<CustomerDTO> dialog = new Dialog<>();
+        dialog.setTitle("Thêm nhanh khách hàng tại quầy");
+        dialog.setHeaderText("Lưu thông tin khách hàng để tích điểm & bảo hành (không cần tài khoản đăng nhập)");
+        if (rootView != null && rootView.getScene() != null) {
+            dialog.initOwner(rootView.getScene().getWindow());
+        }
+
+        ButtonType saveBtnType = new ButtonType("Lưu & Chọn khách", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(saveBtnType, ButtonType.CANCEL);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(10);
+        grid.setPadding(new Insets(12));
+
+        TextField txtName = new TextField();
+        txtName.setPromptText("VD: Trần Minh Tuấn");
+        TextField txtPhone = new TextField();
+        txtPhone.setPromptText("10 chữ số (VD: 0901234567)");
+
+        grid.add(new Label("Họ tên khách *:"), 0, 0);
+        grid.add(txtName, 1, 0);
+        grid.add(new Label("Số điện thoại *:"), 0, 1);
+        grid.add(txtPhone, 1, 1);
+        dialog.getDialogPane().setContent(grid);
+
+        Button btnSave = (Button) dialog.getDialogPane().lookupButton(saveBtnType);
+        btnSave.addEventFilter(ActionEvent.ACTION, ev -> {
+            try {
+                CustomerDTO created = customerBUS.quickAddCustomer(txtName.getText(), txtPhone.getText());
+                dialog.setResult(created);
+            } catch (BusinessException ex) {
+                AlertUtil.showWarning("Thông tin chưa hợp lệ", ex.getMessage());
+                ev.consume();
+            } catch (Exception ex) {
+                AlertUtil.showError("Lỗi tạo khách hàng", ex.getMessage());
+                ev.consume();
+            }
+        });
+
+        dialog.showAndWait().ifPresent(created -> {
+            loadCustomers();
+            for (CustomerDTO item : cbCustomer.getItems()) {
+                if (item != null && item.getCustomerId() == created.getCustomerId()) {
+                    cbCustomer.getSelectionModel().select(item);
+                    break;
+                }
+            }
+            AlertUtil.showInfo("Thành công", "Đã thêm và chọn khách hàng: " + created.getFullName());
+        });
     }
 
     private void loadCatalogData() {
@@ -304,7 +470,20 @@ public class SalesController {
         }
 
         try {
-            catalogData.setAll(productBUS.searchProducts(filter));
+            List<ProductListItemDTO> all = productBUS.searchProducts(filter);
+            // Nếu từ khóa tìm theo màu/RAM/chip thì lọc bổ sung ở client
+            if (kw != null && !kw.isBlank()) {
+                String k = kw.trim().toLowerCase(Locale.ROOT);
+                com.phonestore.dto.ProductFilter noKwFilter = new com.phonestore.dto.ProductFilter();
+                if (cat != null && cat.getCategoryId() > 0) noKwFilter.setCategoryId(cat.getCategoryId());
+                all = productBUS.searchProducts(noKwFilter).stream().filter(p -> {
+                    String hay = (safeStr(p.getProductName()) + " " + safeStr(p.getRam()) + " "
+                            + safeStr(p.getStorage()) + " " + safeStr(p.getColor()) + " "
+                            + safeStr(p.getProcessor())).toLowerCase(Locale.ROOT);
+                    return hay.contains(k);
+                }).toList();
+            }
+            catalogData.setAll(all);
             tblCatalog.setItems(catalogData);
         } catch (Exception e) {
             AlertUtil.showError("Lỗi tải sản phẩm", e.getMessage());
@@ -352,7 +531,8 @@ public class SalesController {
             }
         }
 
-        String label = product.getProductName() + " (" + safeStr(product.getRam()) + "/" + safeStr(product.getStorage()) + ")";
+        String label = product.getProductName() + " (" + safeStr(product.getRam()) + "/"
+                + safeStr(product.getStorage()) + " - " + safeStr(product.getColor()) + ")";
         cartData.add(new CartItem(product.getSpecId(), label, product.getPrice(), 1, product.getStockQuantity()));
         updateCartTotal();
     }
@@ -415,10 +595,7 @@ public class SalesController {
 
     private Integer resolveCurrentStaffId() {
         UserDTO currentUser = SessionManager.getCurrentUser();
-        if (currentUser == null) {
-            return null;
-        }
-        // Nếu UserDTO có getStaffId() thì ưu tiên; nếu không thì dùng getUserId() nếu > 0
+        if (currentUser == null) return null;
         for (String methodName : new String[]{"getStaffId", "getUserId", "getId"}) {
             try {
                 Method m = currentUser.getClass().getMethod(methodName);
@@ -439,27 +616,12 @@ public class SalesController {
             return;
         }
 
-        BigDecimal discountPercent;
-        try {
-            String rawDiscount = (txtDiscountPercent != null && !txtDiscountPercent.getText().isBlank())
-                    ? txtDiscountPercent.getText().trim()
-                    : "0";
-            discountPercent = new BigDecimal(rawDiscount);
-            if (discountPercent.compareTo(BigDecimal.ZERO) < 0 || discountPercent.compareTo(HUNDRED) > 0) {
-                AlertUtil.showWarning("Chiết khấu không hợp lệ", "Chiết khấu phải nằm trong khoảng từ 0 đến 100%.");
-                return;
-            }
-        } catch (NumberFormatException e) {
-            AlertUtil.showWarning("Chiết khấu không hợp lệ", "Vui lòng nhập số hợp lệ cho chiết khấu (%).");
-            return;
-        }
-
+        BigDecimal discountPercent = parseDiscountSafe();
         BigDecimal totalAmount = getNetTotal(discountPercent);
         String paymentMethod = (cbPaymentMethod != null && cbPaymentMethod.getValue() != null)
                 ? cbPaymentMethod.getValue()
                 : OrderBUS.PAYMENT_CASH;
 
-        // Kiểm tra tiền khách đưa nếu thanh toán tiền mặt hoặc có nhập số tiền
         String paidStr = txtCashPaid.getText() == null ? "" : txtCashPaid.getText().trim();
         if (OrderBUS.PAYMENT_CASH.equals(paymentMethod) || !paidStr.isEmpty()) {
             if (paidStr.isEmpty()) {
@@ -500,16 +662,15 @@ public class SalesController {
                 details.add(d);
             }
 
-            // Đúng thứ tự tham số: createOrder(customerId, staffId, paymentMethod, notes, items)
-            orderBUS.createOrder(customerId, staffId, paymentMethod, rawNote, details);
+            orderBUS.createOrder(customerId, staffId, paymentMethod, rawNote, details, true);
 
             AlertUtil.showInfo("Thành công", "Thanh toán và tạo hóa đơn thành công!");
             cartData.clear();
             if (txtCashPaid != null) txtCashPaid.clear();
-            if (txtDiscountPercent != null) txtDiscountPercent.setText("0");
             if (txtOrderNote != null) txtOrderNote.clear();
             if (cbCustomer != null) cbCustomer.getSelectionModel().selectFirst();
-            updateCartTotal();
+            applyAutoDiscountByCustomer(null);
+            loadCustomers();
             loadCatalogData();
         } catch (BusinessException be) {
             AlertUtil.showWarning("Lỗi thanh toán", be.getMessage());

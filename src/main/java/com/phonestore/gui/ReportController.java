@@ -1,7 +1,6 @@
 package com.phonestore.gui;
 
 import com.phonestore.bus.ReportBUS;
-import com.phonestore.dto.ProductListItemDTO;
 import com.phonestore.dto.RevenuePointDTO;
 import com.phonestore.dto.TopProductDTO;
 import com.phonestore.exception.BusinessException;
@@ -10,21 +9,27 @@ import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
-import javafx.scene.Node;
 import javafx.scene.chart.BarChart;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.PieChart;
 import javafx.scene.chart.XYChart;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
-import javafx.scene.layout.Pane;
+import javafx.stage.FileChooser;
 
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -35,17 +40,8 @@ import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.function.Function;
 
-/**
- * Màn hình Báo cáo thống kê (Report.fxml).
- * Dữ liệu từ ReportBUS (getRevenueByDay, getTopProducts, getLowStock), chạy trong Task nền.
- * ReportBUS yêu cầu quyền view_reports (getLowStock: view_reports hoặc manage_inventory).
- *
- * BE chưa có "doanh thu theo hãng/danh mục", nên PieChart hiển thị tỷ trọng doanh thu top 5 sản phẩm.
- * Khi BE bổ sung, chỉ cần đổi nguồn dữ liệu của phần pie trong loadData().
- */
 public class ReportController implements Initializable {
 
-    private static final int LOW_STOCK_THRESHOLD = 5;
     private static final int TOP_LIMIT = 10;
     private static final int PIE_LIMIT = 5;
     private static final int MAX_DAYS = 62;
@@ -57,7 +53,6 @@ public class ReportController implements Initializable {
     private static final DateTimeFormatter FULL = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     static { MONEY.setMaximumFractionDigits(0); }
 
-    // ---------- Thành phần trong Report.fxml ----------
     @FXML private Label rangeLabel;
     @FXML private Label statusLabel;
     @FXML private DatePicker fromDate;
@@ -65,6 +60,7 @@ public class ReportController implements Initializable {
     @FXML private Button applyBtn;
     @FXML private Label totalRevenue;
     @FXML private Label totalProfit;
+    @FXML private Label profitMargin;
     @FXML private Label totalOrders;
 
     @FXML private LineChart<String, Number> revenueChart;
@@ -76,32 +72,44 @@ public class ReportController implements Initializable {
     @FXML private TableColumn<TopRow, TopRow> colTopQty;
     @FXML private TableColumn<TopRow, TopRow> colTopRev;
 
-    @FXML private TableView<StockRow> stockTable;
-    @FXML private TableColumn<StockRow, StockRow> colStockName;
-    @FXML private TableColumn<StockRow, StockRow> colStockQty;
-    @FXML private TableColumn<StockRow, StockRow> colStockStatus;
+    @FXML private TableView<DayStat> dailyTable;
+    @FXML private TableColumn<DayStat, DayStat> colDayDate;
+    @FXML private TableColumn<DayStat, DayStat> colDayOrders;
+    @FXML private TableColumn<DayStat, DayStat> colDayRev;
+    @FXML private TableColumn<DayStat, DayStat> colDayProfit;
+    @FXML private TableColumn<DayStat, DayStat> colDayMargin;
 
-    // =====================================================================
-    //  Khởi tạo
-    // =====================================================================
+    private ReportData currentData;
+
     @Override
     public void initialize(URL location, ResourceBundle resources) {
         toDate.setValue(LocalDate.now());
         fromDate.setValue(LocalDate.now().minusDays(6));
         setupTables();
-        retitlePie("Tỷ trọng doanh thu top " + PIE_LIMIT + " sản phẩm");
         onApply();
     }
 
-    /** Đổi tiêu đề thẻ chứa PieChart (không cần sửa FXML). */
-    private void retitlePie(String title) {
-        if (brandChart.getParent() instanceof Pane card) {
-            for (Node n : card.getChildren()) {
-                if (n instanceof Label l && l.getStyleClass().contains("rep-section-title")) {
-                    l.setText(title);
-                }
-            }
-        }
+    @FXML
+    private void onPreset7Days() {
+        toDate.setValue(LocalDate.now());
+        fromDate.setValue(LocalDate.now().minusDays(6));
+        onApply();
+    }
+
+    @FXML
+    private void onPresetThisMonth() {
+        LocalDate now = LocalDate.now();
+        fromDate.setValue(now.withDayOfMonth(1));
+        toDate.setValue(now);
+        onApply();
+    }
+
+    @FXML
+    private void onPresetLastMonth() {
+        LocalDate lastMonth = LocalDate.now().minusMonths(1);
+        fromDate.setValue(lastMonth.withDayOfMonth(1));
+        toDate.setValue(lastMonth.withDayOfMonth(lastMonth.lengthOfMonth()));
+        onApply();
     }
 
     @FXML
@@ -131,7 +139,8 @@ public class ReportController implements Initializable {
         };
         task.setOnSucceeded(e -> {
             applyBtn.setDisable(false);
-            fill(task.getValue(), from, to);
+            currentData = task.getValue();
+            fill(currentData, from, to);
             showStatus("", false);
         });
         task.setOnFailed(e -> {
@@ -144,15 +153,54 @@ public class ReportController implements Initializable {
         t.start();
     }
 
+    @FXML
+    private void onExportCsv() {
+        if (currentData == null || currentData.days().isEmpty()) {
+            showStatus("Chưa có dữ liệu báo cáo để xuất.", true);
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Xuất báo cáo doanh thu");
+        chooser.setInitialFileName("BaoCaoDoanhThu_" + LocalDate.now() + ".csv");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV (Excel) (*.csv)", "*.csv"));
+        File file = chooser.showSaveDialog(applyBtn.getScene().getWindow());
+        if (file == null) return;
+
+        try (BufferedWriter writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+            writer.write('\ufeff'); // BOM UTF-8 để Excel mở tiếng Việt không bị lỗi font
+            writer.write("BAO CAO DOANH THU & LOI NHUAN (" + rangeLabel.getText() + ")\n\n");
+            writer.write("Ngay,So don hang,Doanh thu (VND),Loi nhuan gop (VND),Ty suat loi nhuan (%)\n");
+            for (DayStat d : currentData.days()) {
+                writer.write(String.format("%s,%d,%s,%s,%s\n",
+                        d.date().format(FULL),
+                        d.orders(),
+                        d.revenue().toPlainString(),
+                        d.profit().toPlainString(),
+                        calcMarginText(d.revenue(), d.profit())));
+            }
+            writer.write("\nTOP SAN PHAM BAN CHAY\n");
+            writer.write("San pham,So luong ban,Doanh thu (VND)\n");
+            for (TopRow t : currentData.topProducts()) {
+                writer.write(String.format("\"%s\",%d,%s\n",
+                        t.name().replace("\"", "\"\""),
+                        t.quantity(),
+                        t.revenue().toPlainString()));
+            }
+            Alert ok = new Alert(Alert.AlertType.INFORMATION, "Đã xuất báo cáo thành công tại:\n" + file.getAbsolutePath());
+            ok.setTitle("Xuất báo cáo");
+            ok.setHeaderText(null);
+            ok.showAndWait();
+        } catch (IOException ex) {
+            showStatus("Lỗi xuất file CSV: " + ex.getMessage(), true);
+        }
+    }
+
     private void showStatus(String text, boolean error) {
         statusLabel.setText(text);
         statusLabel.getStyleClass().remove("rep-status-error");
         if (error) statusLabel.getStyleClass().add("rep-status-error");
     }
 
-    // =====================================================================
-    //  Đổ dữ liệu
-    // =====================================================================
     private void fill(ReportData d, LocalDate from, LocalDate to) {
         rangeLabel.setText("Từ " + from.format(FULL) + " đến " + to.format(FULL));
 
@@ -166,6 +214,7 @@ public class ReportController implements Initializable {
         }
         totalRevenue.setText(formatMoney(revenue));
         totalProfit.setText(formatMoney(profit));
+        profitMargin.setText(calcMarginText(revenue, profit));
         totalOrders.setText(String.valueOf(orders));
 
         XYChart.Series<String, Number> rev = new XYChart.Series<>();
@@ -185,12 +234,9 @@ public class ReportController implements Initializable {
         brandChart.setData(FXCollections.observableArrayList(slices));
 
         topTable.getItems().setAll(d.topProducts());
-        stockTable.getItems().setAll(d.lowStock());
+        dailyTable.getItems().setAll(d.days());
     }
 
-    // =====================================================================
-    //  Bảng
-    // =====================================================================
     private void setupTables() {
         topTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         topTable.setPlaceholder(new Label("Không có dữ liệu bán hàng trong khoảng thời gian này"));
@@ -198,20 +244,13 @@ public class ReportController implements Initializable {
         textColumn(colTopQty, r -> String.valueOf(r.quantity()));
         textColumn(colTopRev, r -> formatMoney(r.revenue()));
 
-        stockTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
-        stockTable.setPlaceholder(new Label("Không có sản phẩm nào sắp hết hàng"));
-        textColumn(colStockName, StockRow::name);
-        textColumn(colStockQty, r -> String.valueOf(r.stock()));
-        colStockStatus.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(c.getValue()));
-        colStockStatus.setCellFactory(c -> new TableCell<>() {
-            @Override protected void updateItem(StockRow item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null) { setGraphic(null); return; }
-                Label b = new Label(item.stock() <= 0 ? "Hết hàng" : "Sắp hết");
-                b.getStyleClass().addAll("rep-badge", item.stock() <= 0 ? "rep-badge-red" : "rep-badge-yellow");
-                setGraphic(b);
-            }
-        });
+        dailyTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        dailyTable.setPlaceholder(new Label("Không có dữ liệu giao dịch trong khoảng thời gian này"));
+        textColumn(colDayDate, r -> r.date().format(FULL));
+        textColumn(colDayOrders, r -> String.valueOf(r.orders()));
+        textColumn(colDayRev, r -> formatMoney(r.revenue()));
+        textColumn(colDayProfit, r -> formatMoney(r.profit()));
+        textColumn(colDayMargin, r -> calcMarginText(r.revenue(), r.profit()));
     }
 
     private static <T> void textColumn(TableColumn<T, T> col, Function<T, String> getter) {
@@ -224,33 +263,34 @@ public class ReportController implements Initializable {
         });
     }
 
+    private static String calcMarginText(BigDecimal revenue, BigDecimal profit) {
+        if (revenue == null || revenue.compareTo(BigDecimal.ZERO) <= 0 || profit == null) {
+            return "0.0%";
+        }
+        BigDecimal pct = profit.multiply(new BigDecimal("100"))
+                .divide(revenue, 1, RoundingMode.HALF_UP);
+        return pct.toPlainString() + "%";
+    }
+
     private static String formatMoney(BigDecimal amount) {
         return MONEY.format(amount == null ? BigDecimal.ZERO : amount) + " ₫";
     }
 
-    // =====================================================================
-    //  KẾT NỐI BUS
-    // =====================================================================
     public record DayStat(LocalDate date, BigDecimal revenue, BigDecimal profit, int orders) { }
 
     public record ProductShare(String name, BigDecimal revenue) { }
 
     public record TopRow(String name, int quantity, BigDecimal revenue) { }
 
-    public record StockRow(String name, int stock) { }
-
-    public record ReportData(List<DayStat> days, List<ProductShare> shares,
-                             List<TopRow> topProducts, List<StockRow> lowStock) { }
+    public record ReportData(List<DayStat> days, List<ProductShare> shares, List<TopRow> topProducts) { }
 
     private static BigDecimal nz(BigDecimal v) {
         return v == null ? BigDecimal.ZERO : v;
     }
 
-    /** Chạy ở thread nền: KHÔNG chạm vào control JavaFX trong hàm này. */
     private ReportData loadData(LocalDate from, LocalDate to) {
         ReportBUS bus = new ReportBUS();
 
-        // BUS điền đủ các ngày (ngày không có đơn = 0), thứ tự tăng dần. Đơn "Đã hủy" đã bị loại.
         List<DayStat> days = new ArrayList<>();
         List<RevenuePointDTO> points = bus.getRevenueByDay(from, to);
         for (int i = 0; i < points.size(); i++) {
@@ -266,14 +306,9 @@ public class ReportController implements Initializable {
             if (shares.size() < PIE_LIMIT) shares.add(new ProductShare(name, nz(p.getRevenue())));
         }
 
-        List<StockRow> low = new ArrayList<>();
-        for (ProductListItemDTO p : bus.getLowStock(LOW_STOCK_THRESHOLD)) {
-            low.add(new StockRow(label(p.getProductName(), p.getStorage(), p.getColor()), p.getStockQuantity()));
-        }
-        return new ReportData(days, shares, top, low);
+        return new ReportData(days, shares, top);
     }
 
-    /** period là String: thử đọc dạng yyyy-MM-dd, nếu không được thì suy ra từ vị trí. */
     private static LocalDate dateOf(String period, LocalDate from, int index) {
         try {
             return LocalDate.parse(period);

@@ -5,6 +5,7 @@ import com.phonestore.dto.OrderDetailItemDTO;
 import com.phonestore.dto.OrderFilter;
 import com.phonestore.dto.OrderListItemDTO;
 import com.phonestore.exception.BusinessException;
+import com.phonestore.util.OrderConstants;
 import com.phonestore.util.PermissionNames;
 import com.phonestore.util.SessionManager;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -14,6 +15,7 @@ import javafx.concurrent.Task;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
@@ -33,13 +35,16 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.print.PageLayout;
 import javafx.print.PrinterJob;
-import javafx.scene.control.Alert;
 import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.stage.FileChooser;
 
+import java.io.File;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.sql.Timestamp;
 import java.text.Normalizer;
 import java.text.NumberFormat;
@@ -52,22 +57,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.function.Function;
-import java.io.File;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 
-/**
- * Màn hình Quản lý đơn hàng (Order.fxml): danh sách, lọc, xem chi tiết,
- * cập nhật trạng thái, xem trước/in hóa đơn.
- * Dữ liệu lấy từ OrderBUS (searchOrders, getOrderItems, updateOrderStatus), chạy trong Task nền.
- */
 public class OrderController implements Initializable {
 
     private static final String ALL_STATUS = "Tất cả trạng thái";
-    /** Khớp OrderConstants của BE. */
     private static final List<String> STATUSES = List.of("Chờ xử lý", "Đang giao", "Hoàn thành", "Đã hủy");
-    /** Chuyển trạng thái hợp lệ (khớp quy tắc ở OrderBUS). Trạng thái cuối: không còn lựa chọn. */
     private static final Map<String, List<String>> NEXT = Map.of(
             "Chờ xử lý", List.of("Đang giao", "Hoàn thành", "Đã hủy"),
             "Đang giao", List.of("Hoàn thành", "Đã hủy"));
@@ -99,9 +93,6 @@ public class OrderController implements Initializable {
     private OrderBUS orderBUS;
     private boolean updatingFilters = false;
 
-    // =====================================================================
-    //  Khởi tạo
-    // =====================================================================
     @Override
     public void initialize(URL location, ResourceBundle resources) {
         setupColumns();
@@ -123,7 +114,6 @@ public class OrderController implements Initializable {
         reload();
     }
 
-    /** Tải lại toàn bộ đơn ở thread nền. */
     private void reload() {
         table.setPlaceholder(new Label("Đang tải đơn hàng..."));
         Task<List<OrderRow>> task = new Task<>() {
@@ -155,7 +145,8 @@ public class OrderController implements Initializable {
         colCustomer.setCellFactory(c -> textCell(OrderRow::customer));
         colDate.setCellFactory(c -> textCell(r -> r.date() == null ? "" : r.date().format(DATETIME)));
         colTotal.setCellFactory(c -> textCell(r -> formatMoney(r.total())));
-        colMethod.setCellFactory(c -> textCell(OrderRow::method));
+        colMethod.setCellFactory(c -> textCell(r ->
+                r.payStatus().isBlank() ? r.method() : r.method() + " (" + r.payStatus() + ")"));
 
         colStatus.setCellFactory(c -> new TableCell<>() {
             @Override protected void updateItem(OrderRow item, boolean empty) {
@@ -219,7 +210,7 @@ public class OrderController implements Initializable {
     }
 
     // =====================================================================
-    //  Hộp thoại: chi tiết đơn + cập nhật trạng thái
+    //  Hộp thoại: chi tiết đơn + thu tiền + cập nhật trạng thái
     // =====================================================================
     private void showDetail(OrderRow order) {
         Dialog<Void> dlg = newDialog("Chi tiết đơn hàng DH" + order.id());
@@ -260,29 +251,74 @@ public class OrderController implements Initializable {
         items.getColumns().add(lineColumn("GIẢM", 60, l -> l.discountPercent().stripTrailingZeros().toPlainString() + "%"));
         items.getColumns().add(lineColumn("THÀNH TIỀN", 120, l -> formatMoney(l.subtotal())));
 
-        // Cập nhật trạng thái: chỉ cho chọn các trạng thái hợp lệ tiếp theo
-        List<String> next = NEXT.getOrDefault(order.status(), List.of());
+        boolean isPaid = OrderConstants.PAYMENT_STATUS_PAID.equals(order.payStatus());
+        boolean isCancelled = OrderConstants.ORDER_STATUS_CANCELLED.equals(order.status());
+
+        // Lọc các trạng thái tiếp theo hợp lệ: nếu chưa thanh toán thì ẩn "Hoàn thành"
+        List<String> rawNext = NEXT.getOrDefault(order.status(), List.of());
+        List<String> validNext = new ArrayList<>();
+        for (String st : rawNext) {
+            if (OrderConstants.ORDER_STATUS_COMPLETED.equals(st) && !isPaid) {
+                continue;
+            }
+            validNext.add(st);
+        }
+
         List<String> options = new ArrayList<>();
         options.add(order.status());
-        options.addAll(next);
+        options.addAll(validNext);
+
         ComboBox<String> statusBox = new ComboBox<>(FXCollections.observableArrayList(options));
         statusBox.setValue(order.status());
+
         Button save = new Button("Lưu trạng thái");
         save.getStyleClass().add("ord-primary-btn");
+
+        Button btnMarkPaid = new Button("Xác nhận đã thu tiền");
+        btnMarkPaid.getStyleClass().add("ord-outline-btn");
+        boolean canCollectMoney = canProcessOrders() && !isPaid && !isCancelled
+                && OrderConstants.PAYMENT_STATUS_UNPAID.equals(order.payStatus());
+        btnMarkPaid.setVisible(canCollectMoney);
+        btnMarkPaid.setManaged(canCollectMoney);
+
         Button print = new Button("In hóa đơn");
         print.getStyleClass().add("ord-outline-btn");
         Label msg = new Label();
 
-        boolean canEdit = canProcessOrders() && !next.isEmpty();
+        boolean canEdit = canProcessOrders() && !validNext.isEmpty();
         statusBox.setDisable(!canEdit);
         save.setDisable(!canEdit);
+
         if (!canProcessOrders()) {
             msg.setText("Bạn không có quyền cập nhật trạng thái đơn hàng.");
             msg.getStyleClass().add("ord-msg-err");
-        } else if (next.isEmpty()) {
+        } else if (rawNext.isEmpty()) {
             msg.setText("Đơn ở trạng thái cuối, không thể đổi trạng thái.");
             msg.getStyleClass().add("ord-msg-err");
+        } else if (!isPaid) {
+            msg.setText("Lưu ý: Đơn chưa thanh toán nên chưa thể chuyển sang \"Hoàn thành\".");
+            msg.getStyleClass().add("ord-msg-err");
         }
+
+        btnMarkPaid.setOnAction(e -> {
+            btnMarkPaid.setDisable(true);
+            Task<Void> payTask = new Task<>() {
+                @Override protected Void call() {
+                    bus().markAsPaid(order.id());
+                    return null;
+                }
+            };
+            payTask.setOnSucceeded(ev -> {
+                reload();
+                dlg.close();
+            });
+            payTask.setOnFailed(ev -> {
+                btnMarkPaid.setDisable(false);
+                msg.setText(errorMessage(payTask.getException()));
+                msg.getStyleClass().add("ord-msg-err");
+            });
+            startThread(payTask);
+        });
 
         save.setOnAction(e -> {
             String target = statusBox.getValue();
@@ -312,13 +348,13 @@ public class OrderController implements Initializable {
         });
         print.setOnAction(e -> showInvoice(order, lines));
 
-        HBox actions = new HBox(10, new Label("Trạng thái:"), statusBox, save, print);
+        HBox actions = new HBox(10, new Label("Trạng thái:"), statusBox, save, btnMarkPaid, print);
         actions.setAlignment(Pos.CENTER_LEFT);
 
         Label sec = new Label("Sản phẩm trong đơn");
         sec.getStyleClass().add("ord-section-title");
         VBox content = new VBox(14, head, info, sec, items, actions, msg);
-        content.setPrefWidth(640);
+        content.setPrefWidth(680);
         pane.setContent(content);
         dlg.showAndWait();
     }
@@ -341,7 +377,7 @@ public class OrderController implements Initializable {
     }
 
     // =====================================================================
-    //  Xem trước hóa đơn (văn bản + sao chép). Chưa có thư viện PDF trong build.gradle.
+    //  Xem trước hóa đơn
     // =====================================================================
     private void showInvoice(OrderRow o, List<OrderLine> lines) {
         Dialog<Void> dlg = newDialog("Hóa đơn DH" + o.id());
@@ -381,10 +417,9 @@ public class OrderController implements Initializable {
         fc.getExtensionFilters().add(new FileChooser.ExtensionFilter("Text (*.txt)", "*.txt"));
 
         File file = fc.showSaveDialog(area.getScene().getWindow());
-        if (file == null) return; // bấm Hủy
+        if (file == null) return;
 
         try {
-            // Thêm BOM (\uFEFF) để Notepad hiển thị đúng tiếng Việt
             Files.writeString(file.toPath(), "\uFEFF" + area.getText(), StandardCharsets.UTF_8);
             new Alert(Alert.AlertType.INFORMATION,
                     "Đã lưu hóa đơn tại:\n" + file.getAbsolutePath()).showAndWait();
@@ -501,7 +536,6 @@ public class OrderController implements Initializable {
         return orderBUS;
     }
 
-    /** Chạy ở thread nền. Cần quyền view_orders (BUS tự kiểm tra). */
     private List<OrderRow> fetchOrders() {
         List<OrderRow> rows = new ArrayList<>();
         for (OrderListItemDTO o : bus().searchOrders(new OrderFilter())) {
@@ -529,7 +563,6 @@ public class OrderController implements Initializable {
         return rows;
     }
 
-    /** Quyền thật: process_orders (BUS cũng kiểm tra lại khi cập nhật). */
     private boolean canProcessOrders() {
         return SessionManager.hasPermission(PermissionNames.PROCESS_ORDERS);
     }

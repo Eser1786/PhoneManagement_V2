@@ -20,17 +20,18 @@
         <!-- KHU VỰC TRÁI: DANH SÁCH SẢN PHẨM ĐỂ CHỌN -->
         <VBox spacing="12.0" HBox.hgrow="ALWAYS">
             <HBox alignment="CENTER_LEFT" spacing="10.0">
-                <TextField fx:id="txtSearchProduct" prefWidth="250.0" promptText="Tìm sản phẩm mua..." styleClass="app-input" />
+                <TextField fx:id="txtSearchProduct" prefWidth="260.0" promptText="Tìm tên máy, màu, RAM, chip..." styleClass="app-input" />
                 <ComboBox fx:id="cbCategoryFilter" prefWidth="170.0" promptText="Danh mục" styleClass="app-combo" />
                 <Region HBox.hgrow="ALWAYS" />
             </HBox>
 
             <TableView fx:id="tblCatalog" styleClass="app-table" VBox.vgrow="ALWAYS">
                 <columns>
-                    <TableColumn fx:id="colCatName" prefWidth="220.0" text="Tên sản phẩm &amp; Cấu hình" />
-                    <TableColumn fx:id="colCatPrice" prefWidth="120.0" text="Giá bán" />
-                    <TableColumn fx:id="colCatStock" prefWidth="80.0" text="Tồn kho" />
-                    <TableColumn fx:id="colCatAction" prefWidth="95.0" text="Thao tác" />
+                    <TableColumn fx:id="colCatImage" prefWidth="64.0" text="Ảnh" />
+                    <TableColumn fx:id="colCatName" prefWidth="260.0" text="Sản phẩm &amp; Cấu hình chi tiết" />
+                    <TableColumn fx:id="colCatPrice" prefWidth="115.0" text="Giá bán" />
+                    <TableColumn fx:id="colCatStock" prefWidth="70.0" text="Tồn" />
+                    <TableColumn fx:id="colCatAction" prefWidth="90.0" text="Thao tác" />
                 </columns>
                 <columnResizePolicy>
                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -39,16 +40,16 @@
         </VBox>
 
         <!-- KHU VỰC PHẢI: GIỎ HÀNG & THANH TOÁN -->
-        <VBox prefWidth="450.0" spacing="12.0" styleClass="app-card">
+        <VBox prefWidth="460.0" spacing="12.0" styleClass="app-card">
             <Label styleClass="dash-section-title" text="Giỏ hàng hiện tại" />
 
             <!-- Bảng giỏ hàng -->
-            <TableView fx:id="tblCart" prefHeight="240.0" styleClass="app-table">
+            <TableView fx:id="tblCart" prefHeight="230.0" styleClass="app-table">
                 <columns>
-                    <TableColumn fx:id="colCartName" prefWidth="150.0" text="Sản phẩm" />
-                    <TableColumn fx:id="colCartQty" prefWidth="105.0" text="SL" />
-                    <TableColumn fx:id="colCartPrice" prefWidth="115.0" text="Thành tiền" />
-                    <TableColumn fx:id="colCartAction" prefWidth="55.0" text="Xóa" />
+                    <TableColumn fx:id="colCartName" prefWidth="165.0" text="Sản phẩm" />
+                    <TableColumn fx:id="colCartQty" prefWidth="100.0" text="SL" />
+                    <TableColumn fx:id="colCartPrice" prefWidth="110.0" text="Thành tiền" />
+                    <TableColumn fx:id="colCartAction" prefWidth="50.0" text="Xóa" />
                 </columns>
                 <columnResizePolicy>
                     <TableView fx:constant="CONSTRAINED_RESIZE_POLICY" />
@@ -57,9 +58,20 @@
 
             <!-- Thông tin khách hàng & thanh toán -->
             <VBox spacing="8.0">
-                <Label styleClass="dash-card-title" text="THÔNG TIN THANH TOÁN" />
+                <Label styleClass="dash-card-title" text="THÔNG TIN KHÁCH HÀNG &amp; THANH TOÁN" />
 
-                <ComboBox fx:id="cbCustomer" maxWidth="Infinity" promptText="Khách vãng lai (hoặc chọn khách hàng)" styleClass="app-combo" />
+                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                    <ComboBox fx:id="cbCustomer" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                              promptText="Khách vãng lai (hoặc chọn khách hàng)" styleClass="app-combo" />
+                    <Button text="+ Khách mới" onAction="#onQuickAddCustomer" styleClass="app-btn-secondary" />
+                </HBox>
+
+                <HBox alignment="CENTER_LEFT" spacing="8.0">
+                    <Label text="Hạng &amp; Ưu đãi tự động:" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label fx:id="lblCustomerTierInfo" text="Khách vãng lai (0%)"
+                           style="-fx-font-weight: bold; -fx-text-fill: #2563eb;" />
+                </HBox>
 
                 <HBox alignment="CENTER_LEFT" spacing="8.0">
                     <Label text="Thanh toán:" />
@@ -68,9 +80,10 @@
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" spacing="8.0">
-                    <Label text="Chiết khấu (%):" />
+                    <Label text="Chiết khấu tự động (%):" />
                     <Region HBox.hgrow="ALWAYS" />
-                    <TextField fx:id="txtDiscountPercent" prefWidth="120.0" promptText="0" text="0" styleClass="app-input" />
+                    <TextField fx:id="txtDiscountPercent" editable="false" prefWidth="120.0" text="0"
+                               style="-fx-background-color: #f1f5f9; -fx-text-fill: #334155;" styleClass="app-input" />
                 </HBox>
 
                 <HBox alignment="CENTER_LEFT" spacing="8.0">

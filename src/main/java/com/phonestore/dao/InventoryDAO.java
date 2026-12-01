@@ -6,7 +6,9 @@ import com.phonestore.dto.ProductSpecDTO;
 
 import java.sql.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class InventoryDAO {
 
@@ -24,6 +26,22 @@ public class InventoryDAO {
                 ts != null ? ts.toLocalDateTime() : null,
                 rs.getString("notes")
         );
+    }
+
+    // Lấy map product_id -> name trực tiếp từ bảng Products (tránh lỗi Sản phẩm #số)
+    public Map<Integer, String> getAllProductNames() {
+        Map<Integer, String> map = new HashMap<>();
+        String sql = "SELECT product_id, name FROM Products";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                map.put(rs.getInt("product_id"), rs.getString("name"));
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return map;
     }
 
     public List<InventoryDTO> findAll() {
@@ -61,7 +79,14 @@ public class InventoryDAO {
     // Ghi phiếu nhập/xuất vào Inventory và đồng bộ ProductSpecs.stock_quantity trong 1 Transaction
     public boolean recordTransactionAndUpdateStock(InventoryDTO log) {
         int delta = log.getQuantityIn() - log.getQuantityOut();
-        String updateStockSql = "UPDATE ProductSpecs SET stock_quantity = stock_quantity + ? WHERE spec_id = ? AND (stock_quantity + ?) >= 0";
+        String updateStockSql = "UPDATE ProductSpecs SET "
+                + "stock_quantity = stock_quantity + ?, "
+                + "status = CASE "
+                + "  WHEN (stock_quantity + ?) = 0 AND status = 'Đang bán' THEN 'Hết hàng' "
+                + "  WHEN (stock_quantity + ?) > 0 AND status = 'Hết hàng' THEN 'Đang bán' "
+                + "  ELSE status "
+                + "END "
+                + "WHERE spec_id = ? AND (stock_quantity + ?) >= 0";
         String insertLogSql = "INSERT INTO Inventory (spec_id, quantity_in, quantity_out, transaction_type, notes) VALUES (?, ?, ?, ?, ?)";
 
         try (Connection conn = DBConnection.getConnection()) {
@@ -70,8 +95,10 @@ public class InventoryDAO {
                  PreparedStatement psLog = conn.prepareStatement(insertLogSql, Statement.RETURN_GENERATED_KEYS)) {
 
                 psStock.setInt(1, delta);
-                psStock.setInt(2, log.getSpecId());
+                psStock.setInt(2, delta);
                 psStock.setInt(3, delta);
+                psStock.setInt(4, log.getSpecId());
+                psStock.setInt(5, delta);
                 if (psStock.executeUpdate() == 0) {
                     conn.rollback();
                     return false;
@@ -102,10 +129,10 @@ public class InventoryDAO {
         return false;
     }
 
-    // Lấy danh sách các phiên bản điện thoại có tồn kho <= ngưỡng cảnh báo (phục vụ cảnh báo sắp hết hàng)
+    // Lấy danh sách các phiên bản điện thoại có tồn kho <= ngưỡng cảnh báo
     public List<ProductSpecDTO> findLowStockSpecs(int threshold) {
         List<ProductSpecDTO> list = new ArrayList<>();
-        String sql = "SELECT * FROM ProductSpecs WHERE stock_quantity <= ? ORDER BY stock_quantity ASC";
+        String sql = "SELECT * FROM ProductSpecs WHERE stock_quantity <= ? ORDER BY product_id ASC, spec_id ASC";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, threshold);

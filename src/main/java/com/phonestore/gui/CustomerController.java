@@ -436,7 +436,9 @@ public class CustomerController implements Initializable {
     private String validate(String name, String phone, String email, String address, String city) {
         if (name.isBlank()) return "Vui lòng nhập họ tên.";
         if (!PHONE.matcher(phone.trim()).matches()) return "Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0.";
-        if (!EMAIL.matcher(email.trim()).matches()) return "Email chưa đúng định dạng, ví dụ ten@example.com.";
+        if (email != null && !email.isBlank() && !EMAIL.matcher(email.trim()).matches()) {
+            return "Email chưa đúng định dạng, ví dụ ten@example.com.";
+        }
         if (address.isBlank()) return "Vui lòng nhập địa chỉ.";
         if (city.isBlank()) return "Vui lòng nhập thành phố.";
         return null;
@@ -568,11 +570,20 @@ public class CustomerController implements Initializable {
     }
 
     private static CustomerRow toRow(CustomerDTO c, UserDTO u) {
+        String name = (c.getFullName() != null && !c.getFullName().isBlank())
+                ? c.getFullName()
+                : (u != null && u.getFullName() != null ? u.getFullName() : "Khách hàng #" + c.getCustomerId());
+        String phone = (c.getPhone() != null && !c.getPhone().isBlank())
+                ? c.getPhone()
+                : (u != null && u.getPhone() != null ? u.getPhone() : "");
+        String email = (c.getEmail() != null && !c.getEmail().isBlank())
+                ? c.getEmail()
+                : (u != null && u.getEmail() != null ? u.getEmail() : "");
         return new CustomerRow(
                 c.getCustomerId(),
-                u != null && u.getFullName() != null ? u.getFullName() : "(chưa liên kết tài khoản)",
-                u != null && u.getPhone() != null ? u.getPhone() : "",
-                u != null && u.getEmail() != null ? u.getEmail() : "",
+                name,
+                phone,
+                email,
                 nz(c.getAddress()), nz(c.getCity()), nz(c.getMembershipLevel()),
                 c.getTotalSpent() == null ? BigDecimal.ZERO : c.getTotalSpent(),
                 c.getCreatedAt() == null ? null : c.getCreatedAt().toLocalDate());
