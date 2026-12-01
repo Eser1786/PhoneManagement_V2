@@ -10,143 +10,129 @@
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
 <?import javafx.scene.control.TextField?>
-<?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<BorderPane xmlns="http://javafx.com/javafx/21"
-            xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="com.phonestore.gui.InventoryController"
-            stylesheets="@../css/style.css">
-
-    <padding>
-        <Insets top="16" right="20" bottom="16" left="20"/>
-    </padding>
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="com.phonestore.gui.InventoryController"
+      styleClass="inv-page" stylesheets="@../css/inventory.css" spacing="16">
 
     <!-- Header -->
-    <top>
-        <VBox spacing="12">
-            <HBox alignment="CENTER_LEFT" spacing="12">
-                <VBox spacing="2">
-                    <Label text="Quản lý kho hàng" styleClass="page-title"/>
-                    <Label text="Theo dõi tồn kho, cảnh báo sắp hết, lập phiếu nhập/xuất và lịch sử giao dịch"
-                           styleClass="page-subtitle"/>
-                </VBox>
-                <Region HBox.hgrow="ALWAYS"/>
-                <Label fx:id="lblLowStockAlert" text="Cảnh báo tồn thấp: 0" styleClass="badge-warning"/>
-                <Button text="Làm mới" onAction="#handleRefresh" styleClass="btn-secondary"/>
-            </HBox>
+    <HBox alignment="CENTER_LEFT" spacing="12">
+        <VBox spacing="4">
+            <Label text="Quản lý kho hàng" styleClass="inv-title"/>
+            <Label text="Theo dõi tồn kho, cảnh báo sắp hết, lập phiếu nhập/xuất và lịch sử giao dịch"
+                   styleClass="inv-subtitle"/>
         </VBox>
-    </top>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Label fx:id="lblLowStockAlert" text="Cảnh báo tồn thấp: 0" styleClass="inv-badge, inv-badge-yellow"/>
+        <Button text="Làm mới" onAction="#handleRefresh" styleClass="inv-outline-btn"/>
+    </HBox>
 
-    <!-- Nội dung chính -->
-    <center>
-        <TabPane fx:id="tabPaneInventory" tabClosingPolicy="UNAVAILABLE" styleClass="main-tab-pane">
-            <BorderPane.margin>
-                <Insets top="12"/>
-            </BorderPane.margin>
+    <TabPane fx:id="tabPaneInventory" tabClosingPolicy="UNAVAILABLE"
+             styleClass="inv-tabs" VBox.vgrow="ALWAYS">
 
-            <!-- TAB 1: TỒN KHO & CẢNH BÁO -->
-            <Tab text="Tồn kho &amp; Cảnh báo">
-                <VBox spacing="12">
-                    <padding>
-                        <Insets top="12" right="4" bottom="8" left="4"/>
-                    </padding>
+        <!-- TAB 1: TỒN KHO & CẢNH BÁO -->
+        <Tab text="Tồn kho &amp; Cảnh báo">
+            <VBox spacing="16" styleClass="inv-tab-body">
+                <padding><Insets top="16" right="0" bottom="0" left="0"/></padding>
 
-                    <HBox spacing="10" alignment="CENTER_LEFT">
-                        <TextField fx:id="txtSearchStock"
-                                   promptText="Tìm theo tên sản phẩm, RAM, bộ nhớ, màu..."
-                                   prefWidth="320"/>
-                        <ComboBox fx:id="cmbStockFilter" prefWidth="200"/>
-                        <Spinner fx:id="spnLowStockThreshold" prefWidth="110" editable="true"/>
-                        <Button text="Lọc" onAction="#handleFilterStock" styleClass="btn-primary"/>
-                        <Button text="Xóa lọc" onAction="#handleResetStockFilter" styleClass="btn-secondary"/>
-                    </HBox>
+                <HBox spacing="12" alignment="CENTER_LEFT">
+                    <TextField fx:id="txtSearchStock" styleClass="inv-input"
+                               promptText="Tìm theo tên sản phẩm, RAM, bộ nhớ, màu..." prefWidth="320"/>
+                    <ComboBox fx:id="cmbStockFilter" styleClass="inv-combo" prefWidth="200"/>
+                    <Spinner fx:id="spnLowStockThreshold" styleClass="inv-spinner" prefWidth="110" editable="true"/>
+                    <Button text="Lọc" onAction="#handleFilterStock" styleClass="inv-primary-btn"/>
+                    <Button text="Xóa lọc" onAction="#handleResetStockFilter" styleClass="inv-ghost-btn"/>
+                </HBox>
 
-                    <TableView fx:id="tblStock" VBox.vgrow="ALWAYS">
+                <VBox styleClass="inv-card" VBox.vgrow="ALWAYS">
+                    <TableView fx:id="tblStock" styleClass="inv-table" VBox.vgrow="ALWAYS">
+                        <columnResizePolicy>
+                            <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                        </columnResizePolicy>
                         <columns>
-                            <TableColumn fx:id="colSpecId" text="Mã cấu hình" prefWidth="100"/>
-                            <TableColumn fx:id="colProductName" text="Tên sản phẩm" prefWidth="220"/>
-                            <TableColumn fx:id="colRam" text="RAM" prefWidth="90"/>
-                            <TableColumn fx:id="colStorage" text="Bộ nhớ" prefWidth="100"/>
-                            <TableColumn fx:id="colColor" text="Màu sắc" prefWidth="110"/>
-                            <TableColumn fx:id="colStockQty" text="Tồn kho" prefWidth="100"/>
-                            <TableColumn fx:id="colStockStatus" text="Trạng thái" prefWidth="140"/>
+                            <TableColumn fx:id="colSpecId" text="MÃ CẤU HÌNH" prefWidth="100" sortable="false"/>
+                            <TableColumn fx:id="colProductName" text="TÊN SẢN PHẨM" prefWidth="220" sortable="false"/>
+                            <TableColumn fx:id="colRam" text="RAM" prefWidth="90" sortable="false"/>
+                            <TableColumn fx:id="colStorage" text="BỘ NHỚ" prefWidth="100" sortable="false"/>
+                            <TableColumn fx:id="colColor" text="MÀU SẮC" prefWidth="110" sortable="false"/>
+                            <TableColumn fx:id="colStockQty" text="TỒN KHO" prefWidth="100" sortable="false"/>
+                            <TableColumn fx:id="colStockStatus" text="TRẠNG THÁI" prefWidth="140" sortable="false"/>
                         </columns>
                     </TableView>
                 </VBox>
-            </Tab>
+            </VBox>
+        </Tab>
 
-            <!-- TAB 2: LẬP PHIẾU NHẬP / XUẤT KHO -->
-            <Tab text="Nhập / Xuất kho">
-                <VBox spacing="16">
-                    <padding>
-                        <Insets top="16" right="8" bottom="16" left="8"/>
-                    </padding>
+        <!-- TAB 2: LẬP PHIẾU NHẬP / XUẤT KHO -->
+        <Tab text="Nhập / Xuất kho">
+            <VBox spacing="16" styleClass="inv-tab-body">
+                <padding><Insets top="16" right="0" bottom="0" left="0"/></padding>
 
-                    <GridPane hgap="14" vgap="12" styleClass="form-card">
-                        <Label text="Loại phiếu:" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
-                        <ComboBox fx:id="cmbMovementType" prefWidth="220"
-                                  GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                <GridPane hgap="16" vgap="14" styleClass="inv-card, inv-form" maxWidth="720">
+                    <Label text="Loại phiếu" styleClass="inv-form-label" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                    <ComboBox fx:id="cmbMovementType" styleClass="inv-combo" prefWidth="220"
+                              GridPane.rowIndex="0" GridPane.columnIndex="1"/>
 
-                        <Label text="Sản phẩm / Cấu hình:" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
-                        <ComboBox fx:id="cmbTargetSpec" prefWidth="420"
-                                  GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                    <Label text="Sản phẩm / Cấu hình" styleClass="inv-form-label" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                    <ComboBox fx:id="cmbTargetSpec" styleClass="inv-combo" prefWidth="420"
+                              GridPane.rowIndex="1" GridPane.columnIndex="1"/>
 
-                        <Label text="Số lượng:" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
-                        <TextField fx:id="txtQuantity" promptText="Nhập số nguyên dương (VD: 10)"
-                                   prefWidth="220" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                    <Label text="Số lượng" styleClass="inv-form-label" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                    <TextField fx:id="txtQuantity" styleClass="inv-input" promptText="Nhập số nguyên dương (VD: 10)"
+                               prefWidth="220" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
 
-                        <Label text="Mã phiếu / Tham chiếu:" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
-                        <TextField fx:id="txtReferenceCode" promptText="VD: PN-20261124-01 (tùy chọn)"
-                                   prefWidth="260" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
+                    <Label text="Mã phiếu / Tham chiếu" styleClass="inv-form-label" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
+                    <TextField fx:id="txtReferenceCode" styleClass="inv-input" promptText="VD: PN-20261124-01 (tùy chọn)"
+                               prefWidth="260" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
 
-                        <Label text="Ghi chú:" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
-                        <TextField fx:id="txtNote" promptText="Lý do nhập/xuất kho..."
-                                   prefWidth="420" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
-                    </GridPane>
+                    <Label text="Ghi chú" styleClass="inv-form-label" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
+                    <TextField fx:id="txtNote" styleClass="inv-input" promptText="Lý do nhập/xuất kho..."
+                               prefWidth="420" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+                </GridPane>
 
-                    <HBox spacing="12">
-                        <Button fx:id="btnSubmitMovement" text="Xác nhận phiếu kho"
-                                onAction="#handleSubmitMovement" styleClass="btn-primary"/>
-                        <Button text="Xóa form" onAction="#handleClearMovementForm"
-                                styleClass="btn-secondary"/>
-                        <Label fx:id="lblMovementInfo" styleClass="info-text"/>
-                    </HBox>
-                </VBox>
-            </Tab>
+                <HBox spacing="12" alignment="CENTER_LEFT">
+                    <Button fx:id="btnSubmitMovement" text="Xác nhận phiếu kho"
+                            onAction="#handleSubmitMovement" styleClass="inv-primary-btn"/>
+                    <Button text="Xóa form" onAction="#handleClearMovementForm" styleClass="inv-outline-btn"/>
+                    <Label fx:id="lblMovementInfo" styleClass="inv-info"/>
+                </HBox>
+            </VBox>
+        </Tab>
 
-            <!-- TAB 3: LỊCH SỬ KHO -->
-            <Tab text="Lịch sử giao dịch">
-                <VBox spacing="12">
-                    <padding>
-                        <Insets top="12" right="4" bottom="8" left="4"/>
-                    </padding>
+        <!-- TAB 3: LỊCH SỬ GIAO DỊCH -->
+        <Tab text="Lịch sử giao dịch">
+            <VBox spacing="16" styleClass="inv-tab-body">
+                <padding><Insets top="16" right="0" bottom="0" left="0"/></padding>
 
-                    <HBox spacing="10" alignment="CENTER_LEFT">
-                        <TextField fx:id="txtSearchHistory"
-                                   promptText="Tìm theo mã phiếu, tên sản phẩm, ghi chú..."
-                                   prefWidth="320"/>
-                        <ComboBox fx:id="cmbHistoryTypeFilter" prefWidth="180"/>
-                        <Button text="Tìm kiếm" onAction="#handleFilterHistory" styleClass="btn-primary"/>
-                        <Button text="Đặt lại" onAction="#handleResetHistoryFilter" styleClass="btn-secondary"/>
-                    </HBox>
+                <HBox spacing="12" alignment="CENTER_LEFT">
+                    <TextField fx:id="txtSearchHistory" styleClass="inv-input"
+                               promptText="Tìm theo mã phiếu, tên sản phẩm, ghi chú..." prefWidth="320"/>
+                    <ComboBox fx:id="cmbHistoryTypeFilter" styleClass="inv-combo" prefWidth="180"/>
+                    <Button text="Tìm kiếm" onAction="#handleFilterHistory" styleClass="inv-primary-btn"/>
+                    <Button text="Đặt lại" onAction="#handleResetHistoryFilter" styleClass="inv-ghost-btn"/>
+                </HBox>
 
-                    <TableView fx:id="tblHistory" VBox.vgrow="ALWAYS">
+                <VBox styleClass="inv-card" VBox.vgrow="ALWAYS">
+                    <TableView fx:id="tblHistory" styleClass="inv-table" VBox.vgrow="ALWAYS">
+                        <columnResizePolicy>
+                            <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
+                        </columnResizePolicy>
                         <columns>
-                            <TableColumn fx:id="colReceiptId" text="Mã phiếu" prefWidth="130"/>
-                            <TableColumn fx:id="colHistoryProductName" text="Tên sản phẩm" prefWidth="210"/>
-                            <TableColumn fx:id="colHistorySpec" text="Cấu hình" prefWidth="150"/>
-                            <TableColumn fx:id="colHistoryType" text="Loại GD" prefWidth="110"/>
-                            <TableColumn fx:id="colHistoryQty" text="Số lượng" prefWidth="100"/>
-                            <TableColumn fx:id="colHistoryNote" text="Ghi chú" prefWidth="220"/>
-                            <TableColumn fx:id="colCreatedDate" text="Ngày tạo" prefWidth="160"/>
+                            <TableColumn fx:id="colReceiptId" text="MÃ PHIẾU" prefWidth="130" sortable="false"/>
+                            <TableColumn fx:id="colHistoryProductName" text="TÊN SẢN PHẨM" prefWidth="210" sortable="false"/>
+                            <TableColumn fx:id="colHistorySpec" text="CẤU HÌNH" prefWidth="150" sortable="false"/>
+                            <TableColumn fx:id="colHistoryType" text="LOẠI GD" prefWidth="110" sortable="false"/>
+                            <TableColumn fx:id="colHistoryQty" text="SỐ LƯỢNG" prefWidth="100" sortable="false"/>
+                            <TableColumn fx:id="colHistoryNote" text="GHI CHÚ" prefWidth="220" sortable="false"/>
+                            <TableColumn fx:id="colCreatedDate" text="NGÀY TẠO" prefWidth="160" sortable="false"/>
                         </columns>
                     </TableView>
                 </VBox>
-            </Tab>
-        </TabPane>
-    </center>
-</BorderPane>
+            </VBox>
+        </Tab>
+    </TabPane>
+</VBox>

@@ -7,6 +7,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javafx.scene.control.Label;
+import javafx.scene.control.TableCell;
+import java.text.Normalizer;
+import java.util.Locale;
 
 import com.phonestore.bus.InventoryBUS;
 import com.phonestore.bus.ProductBUS;
@@ -170,12 +174,12 @@ public class InventoryController {
                 new SimpleStringProperty(safeStr(c.getValue().getColor())));
         colStockQty.setCellValueFactory(c ->
                 new SimpleIntegerProperty(c.getValue().getStockQuantity()).asObject());
-        colStockStatus.setCellValueFactory(c -> {
-            int qty = c.getValue().getStockQuantity();
-            int threshold = getThreshold();
-            if (qty <= 0) return new SimpleStringProperty("Hết hàng");
-            if (qty <= threshold) return new SimpleStringProperty("Sắp hết");
-            return new SimpleStringProperty("Còn hàng");
+        colStockStatus.setCellFactory(col -> new TableCell<>() {
+            @Override protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                setGraphic(empty || item == null ? null : badge(item, stockBadgeClass(item)));
+            }
         });
 
         tblStock.setItems(filteredStockItems);
@@ -196,18 +200,19 @@ public class InventoryController {
             ProductSpecDTO spec = specMap.get(specId);
             return new SimpleStringProperty(spec != null ? formatSpecDetail(spec) : ("#" + specId));
         });
-        colHistoryType.setCellValueFactory(c ->
-                new SimpleStringProperty(safeStr(c.getValue().getTransactionType())));
-        colHistoryQty.setCellValueFactory(c -> {
-            InventoryDTO log = c.getValue();
-            int qty = log.getQuantityIn() > 0 ? log.getQuantityIn() : log.getQuantityOut();
-            return new SimpleIntegerProperty(qty).asObject();
+        colHistoryType.setCellFactory(col -> new TableCell<>() {
+            @Override protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(null);
+                setGraphic(empty || item == null || item.isBlank()
+                        ? null : badge(item, historyBadgeClass(item)));
+            }
         });
         colHistoryNote.setCellValueFactory(c ->
                 new SimpleStringProperty(safeStr(c.getValue().getNotes())));
         colCreatedDate.setCellValueFactory(c -> {
             if (c.getValue().getTransactionDate() == null) {
-                return new SimpleStringProperty("");
+                return new SimpleStringProperty("");    
             }
             return new SimpleStringProperty(c.getValue().getTransactionDate().format(DATE_FMT));
         });
@@ -331,6 +336,32 @@ public class InventoryController {
             result.add(spec);
         }
         filteredStockItems.setAll(result);
+    }
+
+    private Label badge(String text, String colorClass) {
+        Label b = new Label(text);
+        b.getStyleClass().addAll("inv-badge", colorClass);
+        return b;
+    }
+
+    private String stockBadgeClass(String status) {
+        String s = normalize(status);
+        if (s.contains("het hang")) return "inv-badge-red";
+        if (s.contains("sap het")) return "inv-badge-yellow";
+        return "inv-badge-green";
+    }
+
+    private String historyBadgeClass(String type) {
+        String s = normalize(type);
+        if (s.contains("nhap")) return "inv-badge-green";
+        if (s.contains("xuat")) return "inv-badge-blue";
+        return "inv-badge-yellow";
+    }
+
+    private static String normalize(String s) {
+        if (s == null) return "";
+        return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replace('đ', 'd').trim();
     }
 
     @FXML
