@@ -23,7 +23,7 @@
     <HBox alignment="CENTER_LEFT" spacing="12">
         <VBox spacing="4">
             <Label text="Quản lý kho hàng" styleClass="inv-title"/>
-            <Label text="Theo dõi tồn kho, cảnh báo sắp hết, lập phiếu nhập/xuất và lịch sử giao dịch"
+            <Label text="Theo dõi tồn kho, cảnh báo sắp hết, lập phiếu nhập/xuất và in chứng từ kho"
                    styleClass="inv-subtitle"/>
         </VBox>
         <Region HBox.hgrow="ALWAYS"/>
@@ -86,11 +86,11 @@
                                prefWidth="220" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
 
                     <Label text="Mã phiếu / Tham chiếu" styleClass="inv-form-label" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
-                    <TextField fx:id="txtReferenceCode" styleClass="inv-input" promptText="VD: PN-20261124-01 (tùy chọn)"
+                    <TextField fx:id="txtReferenceCode" styleClass="inv-input" promptText="VD: PN-20261202-001"
                                prefWidth="260" GridPane.rowIndex="3" GridPane.columnIndex="1"/>
 
-                    <Label text="Ghi chú" styleClass="inv-form-label" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
-                    <TextField fx:id="txtNote" styleClass="inv-input" promptText="Lý do nhập/xuất kho..."
+                    <Label text="Ghi chú / Nhà cung cấp" styleClass="inv-form-label" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
+                    <TextField fx:id="txtNote" styleClass="inv-input" promptText="VD: Nhập hàng từ Apple VN..."
                                prefWidth="420" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
                 </GridPane>
 
@@ -103,17 +103,21 @@
             </VBox>
         </Tab>
 
-        <!-- TAB 3: LỊCH SỬ GIAO DỊCH -->
+        <!-- TAB 3: LỊCH SỬ GIAO DỊCH & IN PHIẾU KHO -->
         <Tab text="Lịch sử giao dịch">
-            <VBox spacing="16" styleClass="inv-tab-body">
+            <VBox spacing="14" styleClass="inv-tab-body">
                 <padding><Insets top="16" right="0" bottom="0" left="0"/></padding>
 
-                <HBox spacing="12" alignment="CENTER_LEFT">
+                <HBox spacing="10" alignment="CENTER_LEFT">
                     <TextField fx:id="txtSearchHistory" styleClass="inv-input"
-                               promptText="Tìm theo mã phiếu, tên sản phẩm, ghi chú..." prefWidth="320"/>
-                    <ComboBox fx:id="cmbHistoryTypeFilter" styleClass="inv-combo" prefWidth="180"/>
+                               promptText="Tìm mã phiếu, tên SP, ghi chú..." prefWidth="240"/>
+                    <ComboBox fx:id="cmbHistoryTypeFilter" styleClass="inv-combo" prefWidth="135"/>
+                    <ComboBox fx:id="cmbHistoryMonthFilter" styleClass="inv-combo" prefWidth="125"/>
+                    <ComboBox fx:id="cmbHistoryYearFilter" styleClass="inv-combo" prefWidth="115"/>
                     <Button text="Tìm kiếm" onAction="#handleFilterHistory" styleClass="inv-primary-btn"/>
                     <Button text="Đặt lại" onAction="#handleResetHistoryFilter" styleClass="inv-ghost-btn"/>
+                    <Region HBox.hgrow="ALWAYS"/>
+                    <Label fx:id="lblHistorySummary" styleClass="inv-info" text="Tổng nhập: 0 | Tổng xuất: 0"/>
                 </HBox>
 
                 <VBox styleClass="inv-card" VBox.vgrow="ALWAYS">
@@ -122,13 +126,14 @@
                             <TableView fx:constant="CONSTRAINED_RESIZE_POLICY"/>
                         </columnResizePolicy>
                         <columns>
-                            <TableColumn fx:id="colReceiptId" text="MÃ PHIẾU" prefWidth="130" sortable="false"/>
-                            <TableColumn fx:id="colHistoryProductName" text="TÊN SẢN PHẨM" prefWidth="210" sortable="false"/>
-                            <TableColumn fx:id="colHistorySpec" text="CẤU HÌNH" prefWidth="150" sortable="false"/>
-                            <TableColumn fx:id="colHistoryType" text="LOẠI GD" prefWidth="110" sortable="false"/>
-                            <TableColumn fx:id="colHistoryQty" text="SỐ LƯỢNG" prefWidth="100" sortable="false"/>
-                            <TableColumn fx:id="colHistoryNote" text="GHI CHÚ" prefWidth="220" sortable="false"/>
-                            <TableColumn fx:id="colCreatedDate" text="NGÀY TẠO" prefWidth="160" sortable="false"/>
+                            <TableColumn fx:id="colReceiptId" text="MÃ PHIẾU" prefWidth="110" sortable="false"/>
+                            <TableColumn fx:id="colHistoryProductName" text="TÊN SẢN PHẨM" prefWidth="185" sortable="false"/>
+                            <TableColumn fx:id="colHistorySpec" text="CẤU HÌNH" prefWidth="145" sortable="false"/>
+                            <TableColumn fx:id="colHistoryType" text="LOẠI GD" prefWidth="105" sortable="false"/>
+                            <TableColumn fx:id="colHistoryQty" text="SỐ LƯỢNG" prefWidth="85" sortable="false"/>
+                            <TableColumn fx:id="colHistoryNote" text="GHI CHÚ" prefWidth="190" sortable="false"/>
+                            <TableColumn fx:id="colCreatedDate" text="NGÀY TẠO" prefWidth="135" sortable="false"/>
+                            <TableColumn fx:id="colHistoryAction" text="CHỨNG TỪ" prefWidth="95" sortable="false"/>
                         </columns>
                     </TableView>
                 </VBox>

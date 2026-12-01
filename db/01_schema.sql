@@ -49,15 +49,17 @@ CREATE TABLE Users(
 );
 
 CREATE TABLE Customers(
-    customer_id INT PRIMARY KEY AUTO_INCREMENT, 
-    user_id INT,
+    customer_id INT PRIMARY KEY AUTO_INCREMENT,
+    user_id INT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) NOT NULL UNIQUE,
+    email VARCHAR(100) NULL,
     address VARCHAR(255) NOT NULL,
     city VARCHAR(100) NOT NULL,
-    membership_level VARCHAR(50) NOT NULL,
+    membership_level VARCHAR(50) NOT NULL DEFAULT 'Bronze',
     total_spent DECIMAL(15, 2) NOT NULL DEFAULT 0.00,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    -- updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES Users(user_id) ON DELETE CASCADE ON UPDATE CASCADE
+    FOREIGN KEY (user_id) REFERENCES Users(user_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 CREATE TABLE Staff(
@@ -76,6 +78,7 @@ CREATE TABLE Products(
     brand_id INT,
     category_id INT,
     description TEXT NULL,
+    image_url VARCHAR(255) NULL,
     FOREIGN KEY (brand_id) REFERENCES Brands(brand_id) ON DELETE CASCADE ON UPDATE CASCADE,
     FOREIGN KEY (category_id) REFERENCES Categories(category_id) ON DELETE CASCADE ON UPDATE CASCADE
 );

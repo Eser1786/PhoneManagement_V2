@@ -53,9 +53,7 @@ public class MainLayoutController {
         setupUserInfo();
         applyRolePermissions();
         setupUserContextMenu();
-
-        // Mặc định mở màn hình Tổng quan khi vào MainLayout
-        navigateTo(btnDashboard, "Tổng quan", "Dashboard.fxml");
+        navigateToInitialScreen();
     }
 
     private void setupUserInfo() {
@@ -75,10 +73,11 @@ public class MainLayoutController {
     }
 
     private void applyRolePermissions() {
-        // Chỉ lọc quyền khi đã đăng nhập thực tế và có tập quyền trong SessionManager
         if (!SessionManager.isLoggedIn()) {
             return;
         }
+        // Dashboard dùng dữ liệu ReportBUS nên yêu cầu quyền VIEW_REPORTS
+        setButtonVisibility(btnDashboard, PermissionNames.VIEW_REPORTS);
         setButtonVisibility(btnSales, PermissionNames.PROCESS_ORDERS);
         setButtonVisibility(btnProduct, PermissionNames.VIEW_PRODUCTS);
         setButtonVisibility(btnBrandCategory, PermissionNames.VIEW_PRODUCTS);
@@ -88,6 +87,22 @@ public class MainLayoutController {
         setButtonVisibility(btnStaff, PermissionNames.MANAGE_USERS);
         setButtonVisibility(btnUserRole, PermissionNames.MANAGE_USERS);
         setButtonVisibility(btnReport, PermissionNames.VIEW_REPORTS);
+    }
+
+    private void navigateToInitialScreen() {
+        if (!SessionManager.isLoggedIn() || SessionManager.hasPermission(PermissionNames.VIEW_REPORTS)) {
+            navigateTo(btnDashboard, "Tổng quan", "Dashboard.fxml");
+        } else if (SessionManager.hasPermission(PermissionNames.PROCESS_ORDERS)) {
+            navigateTo(btnSales, "Bán hàng", "Sales.fxml");
+        } else if (SessionManager.hasPermission(PermissionNames.MANAGE_INVENTORY)) {
+            navigateTo(btnInventory, "Quản lý kho", "Inventory.fxml");
+        } else if (SessionManager.hasPermission(PermissionNames.VIEW_PRODUCTS)) {
+            navigateTo(btnProduct, "Quản lý sản phẩm", "Product.fxml");
+        } else if (SessionManager.hasPermission(PermissionNames.VIEW_ORDERS)) {
+            navigateTo(btnOrder, "Quản lý đơn hàng", "Order.fxml");
+        } else if (SessionManager.hasPermission(PermissionNames.MANAGE_CUSTOMERS)) {
+            navigateTo(btnCustomer, "Quản lý khách hàng", "Customer.fxml");
+        }
     }
 
     private void setButtonVisibility(Button button, String permission) {

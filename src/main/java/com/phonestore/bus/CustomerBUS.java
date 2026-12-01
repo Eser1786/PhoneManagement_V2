@@ -4,36 +4,35 @@ import com.phonestore.dao.CustomerDAO;
 import com.phonestore.dao.RoleDAO;
 import com.phonestore.dao.UserDAO;
 import com.phonestore.dto.CustomerDTO;
-import com.phonestore.dto.RoleDTO;
 import com.phonestore.dto.UserDTO;
 import com.phonestore.exception.BusinessException;
-import com.phonestore.util.PasswordUtil;
 import com.phonestore.util.PermissionNames;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 public class CustomerBUS {
 
     private static final Pattern PHONE_PATTERN = Pattern.compile("^0\\d{9}$");
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
-    private static final int DEFAULT_CUSTOMER_ROLE_ID = 4;
 
     private final CustomerDAO customerDAO;
-    private final UserDAO userDAO;
-    private final RoleDAO roleDAO;
     private final AuthBUS authBUS;
 
     public CustomerBUS() {
-        this(new CustomerDAO(), new UserDAO(), new RoleDAO(), new AuthBUS());
+        this(new CustomerDAO(), new AuthBUS());
     }
 
-    public CustomerBUS(CustomerDAO customerDAO, UserDAO userDAO, RoleDAO roleDAO, AuthBUS authBUS) {
+    public CustomerBUS(CustomerDAO customerDAO, AuthBUS authBUS) {
         this.customerDAO = customerDAO;
-        this.userDAO = userDAO;
-        this.roleDAO = roleDAO;
         this.authBUS = authBUS;
+    }
+
+    // Giữ constructor cũ tương thích với các file test hiện có
+    public CustomerBUS(CustomerDAO customerDAO, UserDAO userDAO, RoleDAO roleDAO, AuthBUS authBUS) {
+        this(customerDAO, authBUS);
     }
 
     public List<CustomerDTO> getAllCustomers() {
@@ -52,17 +51,19 @@ public class CustomerBUS {
     public CustomerDTO getCustomerByUserId(int userId) {
         authBUS.requirePermission(PermissionNames.MANAGE_CUSTOMERS);
         if (userId <= 0) {
-            throw new BusinessException("Mã tài khoản người dùng không hợp lệ");
+            throw new BusinessException("Mã người dùng không hợp lệ");
         }
         return customerDAO.findByUserId(userId);
     }
 
-    // Lấy thông tin Họ tên, SĐT, Email từ bảng Users gắn với Customer (phục vụ CustomerController)
+    // Lấy thông tin hiển thị trực tiếp từ CustomerDTO (không cần truy vấn bảng Users)
     public UserDTO getUserOfCustomer(CustomerDTO customer) {
-        if (customer == null || customer.getUserId() == null) {
-            return null;
-        }
-        return userDAO.findById(customer.getUserId());
+        if (customer == null) return null;
+        UserDTO u = new UserDTO();
+        u.setFullName(customer.getFullName());
+        u.setPhone(customer.getPhone());
+        u.setEmail(customer.getEmail());
+        return u;
     }
 
     public List<CustomerDTO> searchCustomers(String keyword) {
@@ -88,38 +89,56 @@ public class CustomerBUS {
         return true;
     }
 
-    // Hỗ trợ CustomerController thêm mới khách hàng kèm tạo luôn bản ghi Users (họ tên, SĐT, email)
+    /** Tạo nhanh khách hàng tại quầy POS (chỉ cần Họ tên + Số điện thoại, không cần tài khoản/mật khẩu). */
+    public CustomerDTO quickAddCustomer(String fullName, String phone) {
+        authBUS.requirePermission(PermissionNames.PROCESS_ORDERS);
+        if (fullName == null || fullName.isBlank()) {
+            throw new BusinessException("Vui lòng nhập họ tên khách hàng.");
+        }
+        if (phone == null || !PHONE_PATTERN.matcher(phone.trim()).matches()) {
+            throw new BusinessException("Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0.");
+        }
+
+        String trimmedPhone = phone.trim();
+        for (CustomerDTO existing : customerDAO.findAll()) {
+            if (trimmedPhone.equals(existing.getPhone())) {
+                throw new BusinessException("Số điện thoại này đã tồn tại (" + existing.getFullName() + ").");
+            }
+        }
+
+        CustomerDTO customer = new CustomerDTO();
+        customer.setUserId(null);
+        customer.setFullName(fullName.trim());
+        customer.setPhone(trimmedPhone);
+        customer.setEmail("");
+        customer.setAddress("Tại cửa hàng");
+        customer.setCity("TP. Hồ Chí Minh");
+        customer.setTotalSpent(BigDecimal.ZERO);
+        customer.setMembershipLevel("Bronze");
+
+        if (!customerDAO.insert(customer)) {
+            throw new BusinessException("Không thể lưu thông tin khách hàng mới.");
+        }
+        return customer;
+    }
+
+    /** Thêm mới khách hàng từ trang Quản lý khách hàng — lưu trực tiếp vào Customers, không tạo Users/mật khẩu. */
     public CustomerDTO addCustomerWithUserInfo(String fullName, String phone, String email,
                                                String address, String city) {
         authBUS.requirePermission(PermissionNames.MANAGE_CUSTOMERS);
         validateFullInput(null, fullName, phone, email, address, city);
 
-        RoleDTO customerRole = roleDAO.findByName("Customer");
-        int roleId = customerRole != null ? customerRole.getRoleId() : DEFAULT_CUSTOMER_ROLE_ID;
-
-        UserDTO newUser = new UserDTO();
-        newUser.setUsername(phone.trim());
-        newUser.setEmail(email.trim());
-        newUser.setPassword(PasswordUtil.hash("123456"));
-        newUser.setFullName(fullName.trim());
-        newUser.setPhone(phone.trim());
-        newUser.setRoleId(roleId);
-        newUser.setActive(true);
-
-        int userId = userDAO.insert(newUser);
-        if (userId <= 0) {
-            throw new BusinessException("Không thể tạo tài khoản cho khách hàng (SĐT hoặc Email có thể đã tồn tại)");
-        }
-
         CustomerDTO customer = new CustomerDTO();
-        customer.setUserId(userId);
+        customer.setUserId(null);
+        customer.setFullName(fullName.trim());
+        customer.setPhone(phone.trim());
+        customer.setEmail(email == null ? "" : email.trim());
         customer.setAddress(address.trim());
         customer.setCity(city.trim());
         customer.setTotalSpent(BigDecimal.ZERO);
         customer.setMembershipLevel("Bronze");
 
         if (!customerDAO.insert(customer)) {
-            userDAO.delete(userId);
             throw new BusinessException("Không thể lưu thông tin khách hàng");
         }
         return customer;
@@ -143,7 +162,6 @@ public class CustomerBUS {
         return true;
     }
 
-    // Hỗ trợ CustomerController sửa đồng thời thông tin trên bảng Users và Customers
     public CustomerDTO updateCustomerWithUserInfo(int customerId, String fullName, String phone,
                                                   String email, String address, String city) {
         authBUS.requirePermission(PermissionNames.MANAGE_CUSTOMERS);
@@ -152,24 +170,15 @@ public class CustomerBUS {
             throw new BusinessException("Không tìm thấy khách hàng cần sửa");
         }
 
-        validateFullInput(existing.getUserId(), fullName, phone, email, address, city);
+        validateFullInput(customerId, fullName, phone, email, address, city);
 
-        if (existing.getUserId() != null) {
-            UserDTO user = userDAO.findById(existing.getUserId());
-            if (user != null) {
-                user.setFullName(fullName.trim());
-                user.setPhone(phone.trim());
-                user.setEmail(email.trim());
-                if (!userDAO.update(user)) {
-                    throw new BusinessException("Không thể cập nhật họ tên/SĐT/email của khách hàng");
-                }
-            }
-        }
-
+        existing.setFullName(fullName.trim());
+        existing.setPhone(phone.trim());
+        existing.setEmail(email == null ? "" : email.trim());
         existing.setAddress(address.trim());
         existing.setCity(city.trim());
         if (!customerDAO.update(existing)) {
-            throw new BusinessException("Không thể cập nhật địa chỉ khách hàng");
+            throw new BusinessException("Không thể cập nhật thông tin khách hàng");
         }
         return existing;
     }
@@ -192,6 +201,16 @@ public class CustomerBUS {
             throw new BusinessException("Mã khách hàng không hợp lệ");
         }
         return customerDAO.delete(customerId);
+    }
+
+    /** Chiết khấu tự động (%) theo hạng khách hàng cho máy POS. */
+    public static BigDecimal getDiscountPercentByLevel(String membershipLevel) {
+        if (membershipLevel == null) return BigDecimal.ZERO;
+        String lv = membershipLevel.trim().toLowerCase(Locale.ROOT);
+        if (lv.contains("platinum") || lv.contains("vip")) return new BigDecimal("10");
+        if (lv.contains("gold") || lv.contains("vang")) return new BigDecimal("5");
+        if (lv.contains("silver") || lv.contains("bac")) return new BigDecimal("2");
+        return BigDecimal.ZERO; // Bronze hoặc khách vãng lai: 0%
     }
 
     public static String calculateMembershipLevel(BigDecimal totalSpent) {
@@ -220,7 +239,7 @@ public class CustomerBUS {
         c.setCity(c.getCity().trim());
     }
 
-    private void validateFullInput(Integer currentUserId, String fullName, String phone,
+    private void validateFullInput(Integer currentCustomerId, String fullName, String phone,
                                    String email, String address, String city) {
         if (fullName == null || fullName.isBlank()) {
             throw new BusinessException("Vui lòng nhập họ tên.");
@@ -228,7 +247,7 @@ public class CustomerBUS {
         if (phone == null || !PHONE_PATTERN.matcher(phone.trim()).matches()) {
             throw new BusinessException("Số điện thoại phải gồm 10 chữ số và bắt đầu bằng 0.");
         }
-        if (email == null || !EMAIL_PATTERN.matcher(email.trim()).matches()) {
+        if (email != null && !email.isBlank() && !EMAIL_PATTERN.matcher(email.trim()).matches()) {
             throw new BusinessException("Email chưa đúng định dạng, ví dụ ten@example.com.");
         }
         if (address == null || address.isBlank()) {
@@ -239,9 +258,9 @@ public class CustomerBUS {
         }
 
         String trimmedPhone = phone.trim();
-        for (UserDTO u : userDAO.findAll()) {
-            if (trimmedPhone.equals(u.getPhone())
-                    && (currentUserId == null || u.getUserId() != currentUserId)) {
+        for (CustomerDTO existing : customerDAO.findAll()) {
+            if (trimmedPhone.equals(existing.getPhone())
+                    && (currentCustomerId == null || existing.getCustomerId() != currentCustomerId)) {
                 throw new BusinessException("Số điện thoại này đã thuộc về một khách hàng khác.");
             }
         }

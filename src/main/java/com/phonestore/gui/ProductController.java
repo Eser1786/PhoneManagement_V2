@@ -1,7 +1,13 @@
 package com.phonestore.gui;
 
+import java.io.File;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 
 import com.phonestore.bus.ProductBUS;
@@ -19,13 +25,19 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.stage.FileChooser;
 import javafx.util.StringConverter;
+import javafx.scene.control.TextInputDialog;
 
 public class ProductController {
 
@@ -53,12 +65,15 @@ public class ProductController {
     @FXML private TextField txtProductName;
     @FXML private ComboBox<LookupItem> cbFormBrand;
     @FXML private ComboBox<LookupItem> cbFormCategory;
+    @FXML private TextField txtImageUrl;
+    @FXML private ImageView imgProductPreview;
     @FXML private TextArea txtDescription;
 
     @FXML private TextField txtRam;
     @FXML private TextField txtStorage;
     @FXML private TextField txtColor;
     @FXML private ComboBox<String> cbSpecStatus;
+    @FXML private Button btnConfirmStatus;
     @FXML private TextField txtPrice;
     @FXML private TextField txtCostPrice;
     @FXML private TextField txtStock;
@@ -72,6 +87,10 @@ public class ProductController {
     @FXML private TextField txtWeight;
     @FXML private TextField txtWarranty;
 
+    @FXML private Button btnCreateProduct;
+    @FXML private Button btnAddSpec;
+    @FXML private Button btnUpdateSelected;
+
     private final ProductBUS productBUS = new ProductBUS();
     private final ObservableList<ProductListItemDTO> productRows = FXCollections.observableArrayList();
 
@@ -84,6 +103,7 @@ public class ProductController {
         setupFilterAndFormControls();
         loadLookupOptions();
         loadProducts();
+        onNewForm();
 
         tblProducts.getSelectionModel().selectedItemProperty().addListener((obs, oldRow, newRow) -> {
             if (newRow != null) {
@@ -178,6 +198,7 @@ public class ProductController {
     private LookupItem createAllOption(String label) {
         return new LookupItem(0, label);
     }
+
     private int getLookupId(LookupItem item) {
         if (item == null) return 0;
         return invokeInt(item, "getId", "getBrandId", "getCategoryId", "getValueId");
@@ -237,19 +258,33 @@ public class ProductController {
         }
     }
 
+    private void updateFormModeState(boolean isCreatingNew) {
+        txtStock.setEditable(false);
+        txtStock.setStyle("-fx-background-color: #f1f5f9; -fx-text-fill: #64748b;");
+        txtStock.setTooltip(new Tooltip("Tồn kho mặc định là 0 khi tạo mới và chỉ thay đổi qua chức năng Nhập/Xuất kho hoặc Bán hàng"));
+        btnConfirmStatus.setDisable(isCreatingNew);
+        btnUpdateSelected.setDisable(isCreatingNew);
+        btnAddSpec.setDisable(isCreatingNew);
+    }
+
     private void populateFormFromRow(ProductListItemDTO row) {
         selectedProductId = row.getProductId();
         selectedSpecId = row.getSpecId();
         lblFormTitle.setText("Chỉnh sửa — SP #" + selectedProductId + " / PB #" + selectedSpecId);
+        updateFormModeState(false);
 
         try {
             ProductDTO product = productBUS.getProduct(selectedProductId);
             txtProductName.setText(safeStr(product.getName()));
             txtDescription.setText(safeStr(product.getDescription()));
+            txtImageUrl.setText(safeStr(product.getImageUrl()));
+            loadPreviewImage(product.getImageUrl());
             selectLookupById(cbFormBrand, product.getBrandId());
             selectLookupById(cbFormCategory, product.getCategoryId());
         } catch (Exception ignored) {
             txtProductName.setText(safeStr(row.getProductName()));
+            txtImageUrl.clear();
+            imgProductPreview.setImage(null);
         }
 
         try {
@@ -291,13 +326,96 @@ public class ProductController {
     }
 
     @FXML
+    private void onChooseImage() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Chọn hình ảnh sản phẩm");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Hình ảnh (*.png, *.jpg, *.jpeg, *.webp)", "*.png", "*.jpg", "*.jpeg", "*.webp")
+        );
+        File selected = chooser.showOpenDialog(txtProductName.getScene().getWindow());
+        if (selected == null) return;
+
+        try {
+            String ext = "";
+            String origName = selected.getName();
+            int dot = origName.lastIndexOf('.');
+            if (dot >= 0) ext = origName.substring(dot);
+
+            String newFileName = "prod_" + System.currentTimeMillis() + ext;
+            Path targetDir = Paths.get("src", "main", "resources", "images", "products");
+            Files.createDirectories(targetDir);
+            Path targetFile = targetDir.resolve(newFileName);
+            Files.copy(selected.toPath(), targetFile, StandardCopyOption.REPLACE_EXISTING);
+
+            String relativePath = "/images/products/" + newFileName;
+            txtImageUrl.setText(relativePath);
+            imgProductPreview.setImage(new Image(targetFile.toUri().toString()));
+        } catch (Exception ex) {
+            AlertUtil.showError("Lỗi chọn ảnh", "Không thể lưu ảnh sản phẩm: " + ex.getMessage());
+        }
+    }
+
+    private void loadPreviewImage(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            imgProductPreview.setImage(null);
+            return;
+        }
+        try {
+            String cleanPath = imageUrl.startsWith("/") ? imageUrl.substring(1) : imageUrl;
+            Path localFile = Paths.get("src", "main", "resources").resolve(cleanPath);
+            if (Files.exists(localFile)) {
+                imgProductPreview.setImage(new Image(localFile.toUri().toString()));
+                return;
+            }
+            InputStream is = getClass().getResourceAsStream(imageUrl.startsWith("/") ? imageUrl : "/" + imageUrl);
+            if (is != null) {
+                imgProductPreview.setImage(new Image(is));
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        imgProductPreview.setImage(null);
+    }
+
+    @FXML
+    private void onConfirmStatusChange() {
+        if (selectedSpecId == null || selectedSpecId <= 0) {
+            AlertUtil.showWarning("Chưa chọn phiên bản", "Vui lòng chọn một phiên bản trong bảng trước khi đổi trạng thái.");
+            return;
+        }
+        String newStatus = cbSpecStatus.getValue();
+        if (newStatus == null || newStatus.isBlank()) {
+            AlertUtil.showWarning("Thiếu trạng thái", "Vui lòng chọn trạng thái mới.");
+            return;
+        }
+        boolean confirmed = AlertUtil.showConfirm(
+                "Xác nhận đổi trạng thái",
+                "Bạn có chắc chắn muốn chuyển trạng thái phiên bản #" + selectedSpecId + " sang \"" + newStatus + "\"?"
+        );
+        if (!confirmed) return;
+
+        try {
+            productBUS.changeSpecStatus(selectedSpecId, newStatus);
+            AlertUtil.showInfo("Thành công", "Đã cập nhật trạng thái phiên bản #" + selectedSpecId + " thành \"" + newStatus + "\".");
+            loadProducts();
+        } catch (BusinessException ex) {
+            AlertUtil.showWarning("Không thể đổi trạng thái", ex.getMessage());
+        } catch (Exception ex) {
+            AlertUtil.showError("Lỗi hệ thống", ex.getMessage());
+        }
+    }
+
+    @FXML
     private void onNewForm() {
         selectedProductId = null;
         selectedSpecId = null;
         tblProducts.getSelectionModel().clearSelection();
         lblFormTitle.setText("Thêm sản phẩm mới");
+        updateFormModeState(true);
 
         txtProductName.clear();
+        txtImageUrl.clear();
+        imgProductPreview.setImage(null);
         txtDescription.clear();
         txtRam.clear();
         txtStorage.clear();
@@ -305,7 +423,19 @@ public class ProductController {
         txtPrice.clear();
         txtCostPrice.setText("0");
         txtStock.setText("0");
+        txtStock.setEditable(false);
         cbSpecStatus.getSelectionModel().selectFirst();
+
+        // Điền sẵn thông số mặc định để không bị lỗi thiếu trường khi tạo mới
+        txtScreenSize.setText("6.3 inch");
+        txtProcessor.setText("Snapdragon / Apple");
+        txtResolution.setText("2400 x 1080");
+        txtBattery.setText("5000 mAh");
+        txtOs.setText("Android / iOS");
+        txtCameraMain.setText("50MP");
+        txtCameraFront.setText("12MP");
+        txtWeight.setText("195g");
+        txtWarranty.setText("12 tháng");
 
         if (!cbFormBrand.getItems().isEmpty()) cbFormBrand.getSelectionModel().selectFirst();
         if (!cbFormCategory.getItems().isEmpty()) cbFormCategory.getSelectionModel().selectFirst();
@@ -315,10 +445,12 @@ public class ProductController {
     private void onCreateProduct() {
         try {
             ProductDTO product = buildProductFromForm(null);
-            ProductSpecDTO spec = buildSpecFromForm(null, null, true);
+            ProductSpecDTO spec = buildSpecFromForm(null, null, false);
+            spec.setStockQuantity(0);
 
             int newProductId = productBUS.createProduct(product, List.of(spec));
-            AlertUtil.showInfo("Thành công", "Đã tạo sản phẩm mới (Mã SP #" + newProductId + ").");
+            AlertUtil.showInfo("Thành công",
+                    "Đã tạo sản phẩm mới (Mã SP #" + newProductId + ", tồn kho: 0). Vui lòng vào Quản lý kho để lập phiếu nhập hàng.");
             loadProducts();
             onNewForm();
         } catch (BusinessException ex) {
@@ -335,9 +467,12 @@ public class ProductController {
             return;
         }
         try {
-            ProductSpecDTO spec = buildSpecFromForm(null, selectedProductId, true);
+            ProductSpecDTO spec = buildSpecFromForm(null, selectedProductId, false);
+            spec.setStockQuantity(0);
+
             int newSpecId = productBUS.addSpec(spec);
-            AlertUtil.showInfo("Thành công", "Đã thêm phiên bản cấu hình mới (Mã PB #" + newSpecId + ").");
+            AlertUtil.showInfo("Thành công",
+                    "Đã thêm phiên bản cấu hình mới (Mã PB #" + newSpecId + ", tồn kho: 0). Vui lòng lập phiếu nhập kho để bổ sung số lượng.");
             loadProducts();
         } catch (BusinessException ex) {
             AlertUtil.showWarning("Không thể thêm phiên bản", ex.getMessage());
@@ -358,7 +493,7 @@ public class ProductController {
 
             productBUS.updateProduct(product);
             productBUS.updateSpec(spec);
-            AlertUtil.showInfo("Thành công", "Đã cập nhật sản phẩm và phiên bản cấu hình (tồn kho giữ nguyên).");
+            AlertUtil.showInfo("Thành công", "Đã cập nhật sản phẩm và phiên bản cấu hình.");
             loadProducts();
         } catch (BusinessException ex) {
             AlertUtil.showWarning("Không thể cập nhật", ex.getMessage());
@@ -367,7 +502,7 @@ public class ProductController {
         }
     }
 
-  @FXML
+    @FXML
     private void onDeleteSpec() {
         if (selectedSpecId == null || selectedSpecId <= 0) {
             AlertUtil.showWarning("Chưa chọn phiên bản", "Vui lòng chọn một phiên bản cấu hình để xóa.");
@@ -424,6 +559,7 @@ public class ProductController {
         if (productId != null) dto.setProductId(productId);
         dto.setName(txtProductName.getText());
         dto.setDescription(txtDescription.getText());
+        dto.setImageUrl(txtImageUrl.getText());
 
         int brandId = getLookupId(cbFormBrand.getValue());
         int categoryId = getLookupId(cbFormCategory.getValue());
@@ -449,15 +585,15 @@ public class ProductController {
         spec.setColor(txtColor.getText());
         spec.setStatus(cbSpecStatus.getValue());
 
-        spec.setScreenSize(txtScreenSize.getText());
-        spec.setProcessor(txtProcessor.getText());
-        spec.setResolution(txtResolution.getText());
-        spec.setBattery(txtBattery.getText());
-        spec.setOs(txtOs.getText());
-        spec.setCameraMain(txtCameraMain.getText());
-        spec.setCameraFront(txtCameraFront.getText());
-        spec.setWeight(txtWeight.getText());
-        spec.setWarrantyPeriod(txtWarranty.getText());
+        spec.setScreenSize(defaultIfBlank(txtScreenSize.getText(), "6.3 inch"));
+        spec.setProcessor(defaultIfBlank(txtProcessor.getText(), "Snapdragon / Apple"));
+        spec.setResolution(defaultIfBlank(txtResolution.getText(), "2400 x 1080"));
+        spec.setBattery(defaultIfBlank(txtBattery.getText(), "5000 mAh"));
+        spec.setOs(defaultIfBlank(txtOs.getText(), "Android / iOS"));
+        spec.setCameraMain(defaultIfBlank(txtCameraMain.getText(), "50MP"));
+        spec.setCameraFront(defaultIfBlank(txtCameraFront.getText(), "12MP"));
+        spec.setWeight(defaultIfBlank(txtWeight.getText(), "195g"));
+        spec.setWarrantyPeriod(defaultIfBlank(txtWarranty.getText(), "12 tháng"));
         return spec;
     }
 

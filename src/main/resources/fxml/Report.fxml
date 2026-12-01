@@ -17,7 +17,6 @@
 <?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- Chỉ là vùng nội dung. Sidebar + thanh trên cùng do MainLayout lo. -->
 <ScrollPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
             fx:controller="com.phonestore.gui.ReportController"
             styleClass="rep-scroll" stylesheets="@../css/report.css"
@@ -25,41 +24,51 @@
     <content>
         <VBox styleClass="rep-page" spacing="20">
 
-            <HBox alignment="CENTER_LEFT">
+            <HBox alignment="CENTER_LEFT" spacing="12">
                 <VBox spacing="4">
-                    <Label styleClass="rep-title" text="Báo cáo thống kê"/>
-                    <Label fx:id="rangeLabel" styleClass="rep-subtitle" text="Chọn khoảng thời gian rồi bấm Áp dụng"/>
+                    <Label styleClass="rep-title" text="Báo cáo doanh thu &amp; Lợi nhuận"/>
+                    <Label fx:id="rangeLabel" styleClass="rep-subtitle" text="Phân tích hiệu quả kinh doanh theo kỳ"/>
                 </VBox>
+                <Region HBox.hgrow="ALWAYS"/>
+                <Button styleClass="rep-primary-btn" text="Xuất báo cáo CSV (Excel)" onAction="#onExportCsv"/>
             </HBox>
 
-            <!-- Bộ lọc thời gian -->
-            <HBox alignment="CENTER_LEFT" spacing="12">
+            <!-- Bộ lọc thời gian & kỳ nhanh -->
+            <HBox alignment="CENTER_LEFT" spacing="10">
                 <Label styleClass="rep-field-label" text="Từ ngày"/>
-                <DatePicker fx:id="fromDate" styleClass="rep-date" prefWidth="160"/>
+                <DatePicker fx:id="fromDate" styleClass="rep-date" prefWidth="145"/>
                 <Label styleClass="rep-field-label" text="Đến ngày"/>
-                <DatePicker fx:id="toDate" styleClass="rep-date" prefWidth="160"/>
+                <DatePicker fx:id="toDate" styleClass="rep-date" prefWidth="145"/>
                 <Button fx:id="applyBtn" styleClass="rep-primary-btn" text="Áp dụng" onAction="#onApply"/>
+                <Button text="7 ngày qua" onAction="#onPreset7Days"/>
+                <Button text="Tháng này" onAction="#onPresetThisMonth"/>
+                <Button text="Tháng trước" onAction="#onPresetLastMonth"/>
                 <Region HBox.hgrow="ALWAYS"/>
                 <Label fx:id="statusLabel" styleClass="rep-status"/>
             </HBox>
 
-            <!-- 3 thẻ tổng -->
+            <!-- 4 thẻ chỉ số tài chính theo kỳ -->
             <GridPane hgap="16">
                 <columnConstraints>
-                    <ColumnConstraints percentWidth="33.3"/>
-                    <ColumnConstraints percentWidth="33.3"/>
-                    <ColumnConstraints percentWidth="33.4"/>
+                    <ColumnConstraints percentWidth="25"/>
+                    <ColumnConstraints percentWidth="25"/>
+                    <ColumnConstraints percentWidth="25"/>
+                    <ColumnConstraints percentWidth="25"/>
                 </columnConstraints>
                 <VBox styleClass="rep-card" spacing="6" GridPane.columnIndex="0">
-                    <Label styleClass="rep-card-title" text="TỔNG DOANH THU"/>
+                    <Label styleClass="rep-card-title" text="TỔNG DOANH THU KỲ"/>
                     <Label fx:id="totalRevenue" styleClass="rep-card-value" text="0 ₫"/>
                 </VBox>
                 <VBox styleClass="rep-card" spacing="6" GridPane.columnIndex="1">
-                    <Label styleClass="rep-card-title" text="TỔNG LỢI NHUẬN"/>
+                    <Label styleClass="rep-card-title" text="TỔNG LỢI NHUẬN GỘP"/>
                     <Label fx:id="totalProfit" styleClass="rep-card-value" text="0 ₫"/>
                 </VBox>
                 <VBox styleClass="rep-card" spacing="6" GridPane.columnIndex="2">
-                    <Label styleClass="rep-card-title" text="SỐ ĐƠN"/>
+                    <Label styleClass="rep-card-title" text="BIÊN LỢI NHUẬN"/>
+                    <Label fx:id="profitMargin" styleClass="rep-card-value" text="0.0%"/>
+                </VBox>
+                <VBox styleClass="rep-card" spacing="6" GridPane.columnIndex="3">
+                    <Label styleClass="rep-card-title" text="TỔNG ĐƠN HOÀN TẤT"/>
                     <Label fx:id="totalOrders" styleClass="rep-card-value" text="0"/>
                 </VBox>
             </GridPane>
@@ -71,7 +80,7 @@
                     <ColumnConstraints percentWidth="45"/>
                 </columnConstraints>
                 <VBox styleClass="rep-card" spacing="8" GridPane.columnIndex="0">
-                    <Label styleClass="rep-section-title" text="Doanh thu theo ngày"/>
+                    <Label styleClass="rep-section-title" text="Biến động doanh thu theo ngày"/>
                     <Label styleClass="rep-section-sub" text="Đơn vị: triệu đồng"/>
                     <LineChart fx:id="revenueChart" styleClass="rep-chart" prefHeight="280"
                                legendVisible="false" animated="false">
@@ -80,7 +89,7 @@
                     </LineChart>
                 </VBox>
                 <VBox styleClass="rep-card" spacing="8" GridPane.columnIndex="1">
-                    <Label styleClass="rep-section-title" text="Lợi nhuận theo ngày"/>
+                    <Label styleClass="rep-section-title" text="Lợi nhuận gộp theo ngày"/>
                     <Label styleClass="rep-section-sub" text="Lợi nhuận = (giá bán − giá vốn) × số lượng, đơn vị: triệu đồng"/>
                     <BarChart fx:id="profitChart" styleClass="rep-chart" prefHeight="280"
                               legendVisible="false" animated="false">
@@ -90,19 +99,19 @@
                 </VBox>
             </GridPane>
 
-            <!-- Tỷ trọng theo hãng + top sản phẩm -->
+            <!-- Tỷ trọng doanh thu + top sản phẩm -->
             <GridPane hgap="16">
                 <columnConstraints>
                     <ColumnConstraints percentWidth="40"/>
                     <ColumnConstraints percentWidth="60"/>
                 </columnConstraints>
                 <VBox styleClass="rep-card" spacing="8" GridPane.columnIndex="0">
-                    <Label styleClass="rep-section-title" text="Tỷ trọng doanh thu theo hãng"/>
+                    <Label styleClass="rep-section-title" text="Tỷ trọng doanh thu top 5 sản phẩm"/>
                     <PieChart fx:id="brandChart" styleClass="rep-chart" prefHeight="300"
                               legendVisible="true" animated="false" labelsVisible="false"/>
                 </VBox>
                 <VBox styleClass="rep-card" spacing="10" GridPane.columnIndex="1">
-                    <Label styleClass="rep-section-title" text="Top sản phẩm bán chạy"/>
+                    <Label styleClass="rep-section-title" text="Bảng xếp hạng sản phẩm bán chạy trong kỳ"/>
                     <TableView fx:id="topTable" styleClass="rep-table" prefHeight="300">
                         <columns>
                             <TableColumn fx:id="colTopName" text="SẢN PHẨM"  prefWidth="280" sortable="false"/>
@@ -113,14 +122,16 @@
                 </VBox>
             </GridPane>
 
-            <!-- Tồn kho -->
+            <!-- Bảng kê chi tiết doanh thu & lợi nhuận theo từng ngày (thay cho bảng tồn kho trùng lặp) -->
             <VBox styleClass="rep-card" spacing="10">
-                <Label styleClass="rep-section-title" text="Tồn kho thấp"/>
-                <TableView fx:id="stockTable" styleClass="rep-table" prefHeight="260">
+                <Label styleClass="rep-section-title" text="Bảng kê chi tiết doanh thu &amp; lợi nhuận theo ngày"/>
+                <TableView fx:id="dailyTable" styleClass="rep-table" prefHeight="260">
                     <columns>
-                        <TableColumn fx:id="colStockName"   text="SẢN PHẨM"   prefWidth="420" sortable="false"/>
-                        <TableColumn fx:id="colStockQty"    text="TỒN KHO"    prefWidth="100" sortable="false"/>
-                        <TableColumn fx:id="colStockStatus" text="TRẠNG THÁI" prefWidth="130" sortable="false"/>
+                        <TableColumn fx:id="colDayDate"   text="NGÀY"          prefWidth="140" sortable="false"/>
+                        <TableColumn fx:id="colDayOrders" text="SỐ ĐƠN HÀNG"   prefWidth="130" sortable="false"/>
+                        <TableColumn fx:id="colDayRev"    text="DOANH THU"     prefWidth="180" sortable="false"/>
+                        <TableColumn fx:id="colDayProfit" text="LỢI NHUẬN GỘP" prefWidth="180" sortable="false"/>
+                        <TableColumn fx:id="colDayMargin" text="TỶ SUẤT LN"    prefWidth="120" sortable="false"/>
                     </columns>
                 </TableView>
             </VBox>

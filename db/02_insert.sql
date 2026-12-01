@@ -1,13 +1,9 @@
 -- =====================================================================
--- 02_insert.sql  -  Dữ liệu mẫu cho phonemanagement_db
+-- 02_insert.sql  -  Dữ liệu mẫu cho phonemanagement_db (Mô hình POS)
 -- Chạy SAU 01_schema.sql, trên database mới (ID tự tăng bắt đầu từ 1).
--- Các dòng dưới đây tham chiếu khóa ngoại bằng ID cố định, nên nếu cần
--- chạy lại hãy xóa dữ liệu:  docker compose down -v && docker compose up -d
 --
--- CHƯA có dữ liệu cho Orders và OrderDetails (sẽ tạo bằng ứng dụng / sau).
---
--- Tài khoản mẫu: mật khẩu của TẤT CẢ tài khoản là  123456
--- (lưu dạng BCrypt, chỉ dùng cho môi trường phát triển)
+-- Tài khoản nhân viên nội bộ: mật khẩu của TẤT CẢ tài khoản là 123456
+-- Khách hàng không có tài khoản đăng nhập (lưu độc lập ở bảng Customers).
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -15,8 +11,6 @@ USE phonemanagement_db;
 
 -- ---------------------------------------------------------------------
 -- Brands (ID 1..9)
--- logo_url là đường dẫn tương đối trong src/main/resources; file ảnh có thể
--- chưa tồn tại, giao diện nên xử lý trường hợp không tìm thấy ảnh.
 -- ---------------------------------------------------------------------
 INSERT INTO Brands(brand_name, country, logo_url, description) VALUES
 ('Apple',   'Mỹ',         'images/brands/apple.png',   'Hãng sản xuất iPhone, dùng hệ điều hành iOS'),
@@ -40,13 +34,12 @@ INSERT INTO Categories(category_name, description) VALUES
 ('Foldable',  'Điện thoại màn hình gập');
 
 -- ---------------------------------------------------------------------
--- Roles (ID 1..4) và Permissions (ID 1..10)
+-- Roles (ID 1..3) và Permissions (ID 1..10) - Chỉ dành cho nhân sự nội bộ
 -- ---------------------------------------------------------------------
 INSERT INTO Roles(role_name, description) VALUES
-('Admin',    'Quản lý tài khoản và quyền truy cập'),
-('Manager',  'Quản lý sản phẩm và đơn hàng'),
-('Staff',    'Xử lý đơn hàng và hỗ trợ khách hàng'),
-('Customer', 'Người dùng cuối');
+('Admin',   'Quản trị hệ thống, tài khoản và phân quyền'),
+('Manager', 'Quản lý cửa hàng, sản phẩm, kho và báo cáo'),
+('Staff',   'Nhân viên bán hàng tại quầy và chăm sóc khách hàng');
 
 INSERT INTO Permissions(permission_name, description) VALUES
 ('view_products',    'Xem danh sách sản phẩm'),
@@ -61,11 +54,7 @@ INSERT INTO Permissions(permission_name, description) VALUES
 ('manage_customers', 'Quản lý thông tin khách hàng');
 
 -- ---------------------------------------------------------------------
--- RolePermissions (gán theo tên để không phụ thuộc ID)
---   Admin    : toàn bộ quyền
---   Manager  : sản phẩm, đơn hàng, kho, khách hàng, báo cáo (không quản lý user)
---   Staff    : xem sản phẩm, xử lý đơn hàng, quản lý khách hàng
---   Customer : chỉ xem sản phẩm
+-- RolePermissions
 -- ---------------------------------------------------------------------
 INSERT INTO RolePermissions(role_id, permission_id)
 SELECT r.role_id, p.permission_id
@@ -86,76 +75,58 @@ FROM Roles r JOIN Permissions p
 WHERE r.role_name = 'Staff'
   AND p.permission_name IN ('view_products','view_orders','process_orders','manage_customers');
 
-INSERT INTO RolePermissions(role_id, permission_id)
-SELECT r.role_id, p.permission_id
-FROM Roles r JOIN Permissions p
-WHERE r.role_name = 'Customer'
-  AND p.permission_name IN ('view_products');
-
 -- ---------------------------------------------------------------------
--- Users (ID 1..9): 4 nhân sự nội bộ + 5 khách hàng. Mật khẩu: 123456
+-- Users (ID 1..4): 4 nhân sự nội bộ đăng nhập máy POS. Mật khẩu: 123456
 -- ---------------------------------------------------------------------
 INSERT INTO Users(username, email, password, full_name, phone, role_id, is_active) VALUES
-('admin',     'admin@phonestore.vn',     '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Nguyễn Quản Trị',  '0901000001', 1, TRUE),
-('manager',   'manager@phonestore.vn',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Trần Quản Lý',    '0901000002', 2, TRUE),
-('staff1',    'staff1@phonestore.vn',    '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Lê Minh Tuấn',     '0901000003', 3, TRUE),
-('staff2',    'staff2@phonestore.vn',    '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Phạm Thu Hà',      '0901000004', 3, TRUE),
-('customer1', 'customer1@example.com',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Nguyễn Văn An',    '0912000001', 4, TRUE),
-('customer2', 'customer2@example.com',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Trần Thị Bích',    '0912000002', 4, TRUE),
-('customer3', 'customer3@example.com',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Lê Hoàng Cường',   '0912000003', 4, TRUE),
-('customer4', 'customer4@example.com',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Phạm Ngọc Dung',   '0912000004', 4, TRUE),
-('customer5', 'customer5@example.com',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Võ Quốc Em',       '0912000005', 4, FALSE);
+('admin',   'admin@phonestore.vn',   '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Nguyễn Quản Trị', '0901000001', 1, TRUE),
+('manager', 'manager@phonestore.vn', '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Trần Quản Lý',   '0901000002', 2, TRUE),
+('staff1',  'staff1@phonestore.vn',  '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Lê Minh Tuấn',    '0901000003', 3, TRUE),
+('staff2',  'staff2@phonestore.vn',  '$2a$10$mEYqSDNk2HwbnAox4YWOnOMR6N6aXKv1cvW92D6uXpbvhGuvQDzd.', 'Phạm Thu Hà',     '0901000004', 3, TRUE);
 
 -- ---------------------------------------------------------------------
 -- Staff (user_id 1..4)
 -- ---------------------------------------------------------------------
 INSERT INTO Staff(user_id, position, salary, hire_date) VALUES
-(1, 'Quản trị hệ thống',     20000000.00, '2023-01-02'),
-(2, 'Quản lý cửa hàng',      18000000.00, '2023-03-15'),
-(3, 'Nhân viên bán hàng',    10000000.00, '2024-02-01'),
-(4, 'Nhân viên bán hàng',    10000000.00, '2024-06-10');
+(1, 'Quản trị hệ thống',  20000000.00, '2023-01-02'),
+(2, 'Quản lý cửa hàng',   18000000.00, '2023-03-15'),
+(3, 'Nhân viên bán hàng', 10000000.00, '2024-02-01'),
+(4, 'Nhân viên bán hàng', 10000000.00, '2024-06-10');
 
 -- ---------------------------------------------------------------------
--- Customers (user_id 5..9). total_spent = 0 vì chưa có đơn hàng;
--- hạng thành viên sẽ được cập nhật theo tổng chi tiêu khi có đơn.
+-- Customers (ID 1..5): Thực thể khách hàng độc lập (không gắn tài khoản Users)
+-- Có sẵn các hạng Bronze, Silver, Gold để test chiết khấu tự động tại quầy POS
 -- ---------------------------------------------------------------------
-INSERT INTO Customers(user_id, address, city, membership_level, total_spent) VALUES
-(5, '12 Nguyễn Trãi, Phường Bến Thành, Quận 1',     'TP. Hồ Chí Minh', 'Bronze', 0.00),
-(6, '45 Lê Văn Sỹ, Phường 14, Quận 3',              'TP. Hồ Chí Minh', 'Bronze', 0.00),
-(7, '78 Trần Hưng Đạo, Phường Cầu Ông Lãnh, Quận 1','TP. Hồ Chí Minh', 'Bronze', 0.00),
-(8, '23 Hai Bà Trưng, Quận Hoàn Kiếm',              'Hà Nội',          'Bronze', 0.00),
-(9, '9 Bạch Đằng, Quận Hải Châu',                   'Đà Nẵng',         'Bronze', 0.00);
+INSERT INTO Customers(user_id, full_name, phone, email, address, city, membership_level, total_spent) VALUES
+(NULL, 'Nguyễn Văn An',  '0912000001', 'customer1@example.com', '12 Nguyễn Trãi, Phường Bến Thành, Quận 1',      'TP. Hồ Chí Minh', 'Bronze',   0.00),
+(NULL, 'Trần Thị Bích',  '0912000002', 'customer2@example.com', '45 Lê Văn Sỹ, Phường 14, Quận 3',               'TP. Hồ Chí Minh', 'Silver',   15000000.00),
+(NULL, 'Lê Hoàng Cường', '0912000003', 'customer3@example.com', '78 Trần Hưng Đạo, Phường Cầu Ông Lãnh, Quận 1', 'TP. Hồ Chí Minh', 'Gold',     32000000.00),
+(NULL, 'Phạm Ngọc Dung', '0912000004', 'customer4@example.com', '23 Hai Bà Trưng, Quận Hoàn Kiếm',               'Hà Nội',          'Platinum', 65000000.00),
+(NULL, 'Võ Quốc Em',     '0912000005', 'customer5@example.com', '9 Bạch Đằng, Quận Hải Châu',                    'Đà Nẵng',         'Bronze',   0.00);
 
 -- ---------------------------------------------------------------------
 -- Products (ID 1..16)
--- brand_id   : 1 Apple, 2 Samsung, 3 Xiaomi, 4 OnePlus, 5 Google, 6 Oppo, 7 Vivo, 8 Sony, 9 LG
--- category_id: 1 Flagship, 2 Mid-range, 3 Budget, 4 Gaming, 5 Foldable
--- Thông số và giá chỉ mang tính minh họa.
 -- ---------------------------------------------------------------------
-INSERT INTO Products(name, brand_id, category_id, description) VALUES
-('iPhone 15 Pro',        1, 1, 'Khung titan, chip A17 Pro, camera chính 48MP, cổng USB-C'),
-('iPhone 16',            1, 2, 'Chip A18, nút Camera Control, camera chính 48MP'),
-('Galaxy S24 Ultra',     2, 1, 'Màn hình 6.8 inch, bút S Pen, camera chính 200MP, Galaxy AI'),
-('Galaxy A55 5G',        2, 2, 'Khung kim loại, màn hình Super AMOLED 120Hz, kháng nước IP67'),
-('Galaxy Z Fold5',       2, 5, 'Điện thoại gập dạng sách, màn hình trong 7.6 inch'),
-('Xiaomi 14',            3, 1, 'Chip Snapdragon 8 Gen 3, camera hợp tác Leica, sạc nhanh 90W'),
-('Redmi Note 13 Pro 5G', 3, 2, 'Camera chính 200MP, màn hình AMOLED 120Hz, pin 5100mAh'),
-('Redmi 13C',            3, 3, 'Máy giá rẻ pin 5000mAh, màn hình 6.74 inch 90Hz'),
-('Poco F6',              3, 4, 'Chip Snapdragon 8s Gen 3, tản nhiệt lớn, tối ưu chơi game'),
-('OnePlus 12',           4, 1, 'Snapdragon 8 Gen 3, camera Hasselblad, sạc 100W'),
-('Pixel 8',              5, 1, 'Chip Tensor G3, Android thuần, hỗ trợ cập nhật 7 năm'),
-('Oppo Reno11 5G',       6, 2, 'Camera chân dung 50MP, thiết kế mặt lưng bo cong'),
-('Oppo A78',             6, 3, 'Pin 5000mAh, sạc nhanh 33W, màn hình AMOLED 90Hz'),
-('Vivo V30',             7, 2, 'Camera selfie 50MP, camera Zeiss, pin 5000mAh sạc 80W'),
-('Vivo Y28',             7, 3, 'Máy giá rẻ pin 5000mAh, màn hình 6.56 inch'),
-('Sony Xperia 1 V',      8, 1, 'Màn hình OLED 4K 21:9, camera cảm biến Exmor T, jack 3.5mm');
+INSERT INTO Products(name, brand_id, category_id, description, image_url) VALUES
+('iPhone 15 Pro',        1, 1, 'Khung titan, chip A17 Pro, camera chính 48MP, cổng USB-C', NULL),
+('iPhone 16',            1, 2, 'Chip A18, nút Camera Control, camera chính 48MP', NULL),
+('Galaxy S24 Ultra',     2, 1, 'Màn hình 6.8 inch, bút S Pen, camera chính 200MP, Galaxy AI', NULL),
+('Galaxy A55 5G',        2, 2, 'Khung kim loại, màn hình Super AMOLED 120Hz, kháng nước IP67', NULL),
+('Galaxy Z Fold5',       2, 5, 'Điện thoại gập dạng sách, màn hình trong 7.6 inch', NULL),
+('Xiaomi 14',            3, 1, 'Chip Snapdragon 8 Gen 3, camera hợp tác Leica, sạc nhanh 90W', NULL),
+('Redmi Note 13 Pro 5G', 3, 2, 'Camera chính 200MP, màn hình AMOLED 120Hz, pin 5100mAh', NULL),
+('Redmi 13C',            3, 3, 'Máy giá rẻ pin 5000mAh, màn hình 6.74 inch 90Hz', NULL),
+('Poco F6',              3, 4, 'Chip Snapdragon 8s Gen 3, tản nhiệt lớn, tối ưu chơi game', NULL),
+('OnePlus 12',           4, 1, 'Snapdragon 8 Gen 3, camera Hasselblad, sạc 100W', NULL),
+('Pixel 8',              5, 1, 'Chip Tensor G3, Android thuần, hỗ trợ cập nhật 7 năm', NULL),
+('Oppo Reno11 5G',       6, 2, 'Camera chân dung 50MP, thiết kế mặt lưng bo cong', NULL),
+('Oppo A78',             6, 3, 'Pin 5000mAh, sạc nhanh 33W, màn hình AMOLED 90Hz', NULL),
+('Vivo V30',             7, 2, 'Camera selfie 50MP, camera Zeiss, pin 5000mAh sạc 80W', NULL),
+('Vivo Y28',             7, 3, 'Máy giá rẻ pin 5000mAh, màn hình 6.56 inch', NULL),
+('Sony Xperia 1 V',      8, 1, 'Màn hình OLED 4K 21:9, camera cảm biến Exmor T, jack 3.5mm', NULL);
 
 -- ---------------------------------------------------------------------
--- ProductSpecs (ID 1..19): mỗi dòng là một phiên bản (dung lượng / màu)
--- Cột: product_id, price, cost_price, stock_quantity, screen_size, processor,
---      resolution, ram, storage, battery, camera_main, camera_front, weight,
---      os, color, warranty_period, status
--- status: 'Đang bán' | 'Hết hàng' | 'Ngừng kinh doanh'
+-- ProductSpecs (ID 1..19)
 -- ---------------------------------------------------------------------
 INSERT INTO ProductSpecs(product_id, price, cost_price, stock_quantity, screen_size, processor, resolution,
                          ram, storage, battery, camera_main, camera_front, weight, os, color,
@@ -197,10 +168,34 @@ INSERT INTO ProductSpecs(product_id, price, cost_price, stock_quantity, screen_s
 (16, 29990000, 26500000,  3, '6.5 inch', 'Snapdragon 8 Gen 2',    '3840x1644', '12GB', '256GB', '5000 mAh', '52MP',  '12MP',   '187 g', 'Android 13',   'Đen',            '12 tháng', 'Đang bán');
 
 -- ---------------------------------------------------------------------
--- Inventory: ghi nhận tồn kho ban đầu cho mọi phiên bản đang có hàng,
--- để tổng nhập - xuất khớp với ProductSpecs.stock_quantity.
+-- Inventory: ghi nhận tồn kho ban đầu
 -- ---------------------------------------------------------------------
 INSERT INTO Inventory(spec_id, quantity_in, quantity_out, transaction_type, notes)
 SELECT spec_id, stock_quantity, 0, 'Nhập kho', 'Tồn kho ban đầu'
 FROM ProductSpecs
 WHERE stock_quantity > 0;
+
+-- ---------------------------------------------------------------------
+-- Orders & OrderDetails mẫu (5 đơn hàng demo trong 5 ngày gần nhất)
+-- ---------------------------------------------------------------------
+INSERT INTO Orders(customer_id, staff_id, order_date, total_amount, payment_method, payment_status, order_status, delivery_date, notes) VALUES
+(2, 3, DATE_SUB(NOW(), INTERVAL 4 DAY), 27430200.00, 'Chuyển khoản', 'Đã thanh toán', 'Hoàn thành', DATE_SUB(NOW(), INTERVAL 4 DAY), 'Bán tại quầy - ưu đãi hạng Silver 2%'),
+(3, 3, DATE_SUB(NOW(), INTERVAL 3 DAY), 30390500.00, 'Thẻ',          'Đã thanh toán', 'Hoàn thành', DATE_SUB(NOW(), INTERVAL 3 DAY), 'Bán tại quầy - ưu đãi hạng Gold 5%'),
+(1, 4, DATE_SUB(NOW(), INTERVAL 2 DAY), 22990000.00, 'Tiền mặt',     'Đã thanh toán', 'Hoàn thành', DATE_SUB(NOW(), INTERVAL 2 DAY), 'Bán trực tiếp tại quầy'),
+(4, 3, DATE_SUB(NOW(), INTERVAL 1 DAY), 26991000.00, 'Chuyển khoản', 'Đã thanh toán', 'Hoàn thành', DATE_SUB(NOW(), INTERVAL 1 DAY), 'Bán tại quầy - ưu đãi hạng Platinum 10%'),
+(5, 4, NOW(),                           19990000.00, 'Tiền mặt',     'Chưa thanh toán', 'Chờ xử lý', NULL,                        'Khách đặt giữ máy tại quầy');
+
+INSERT INTO OrderDetails(order_id, spec_id, quantity, unit_price, discount_percent, subtotal) VALUES
+(1, 1,  1, 27990000.00,  2.00, 27430200.00),
+(2, 5,  1, 31990000.00,  5.00, 30390500.00),
+(3, 3,  1, 22990000.00,  0.00, 22990000.00),
+(4, 16, 1, 29990000.00, 10.00, 26991000.00),
+(5, 10, 1, 19990000.00,  0.00, 19990000.00);
+
+-- Đồng bộ lịch sử xuất kho cho 5 đơn hàng mẫu trên
+INSERT INTO Inventory(spec_id, quantity_in, quantity_out, transaction_type, transaction_date, notes) VALUES
+(1,  0, 1, 'Xuất kho', DATE_SUB(NOW(), INTERVAL 4 DAY), 'Bán hàng - đơn #1'),
+(5,  0, 1, 'Xuất kho', DATE_SUB(NOW(), INTERVAL 3 DAY), 'Bán hàng - đơn #2'),
+(3,  0, 1, 'Xuất kho', DATE_SUB(NOW(), INTERVAL 2 DAY), 'Bán hàng - đơn #3'),
+(16, 0, 1, 'Xuất kho', DATE_SUB(NOW(), INTERVAL 1 DAY), 'Bán hàng - đơn #4'),
+(10, 0, 1, 'Xuất kho', NOW(),                           'Bán hàng - đơn #5');

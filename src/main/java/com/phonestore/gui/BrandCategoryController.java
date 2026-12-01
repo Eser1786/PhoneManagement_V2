@@ -11,6 +11,7 @@ import com.phonestore.util.PermissionNames;
 import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -30,9 +31,15 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.Circle;
+import javafx.stage.FileChooser;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -63,7 +70,7 @@ public class BrandCategoryController {
 
         panels.getChildren().addAll(brandPanel, categoryPanel);
         for (Node n : panels.getChildren()) {
-            ((Region) n).setPrefWidth(0);          // hai khung chia đều chiều rộng
+            ((Region) n).setPrefWidth(0);
             HBox.setHgrow(n, Priority.ALWAYS);
         }
 
@@ -109,7 +116,6 @@ public class BrandCategoryController {
         }
     }
 
-    /** existing == null nghĩa là Thêm mới, khác null nghĩa là Sửa. */
     private void showBrandForm(BrandDTO existing) {
         boolean isEdit = existing != null;
 
@@ -117,17 +123,71 @@ public class BrandCategoryController {
         TextField country = new TextField(isEdit ? nz(existing.getCountry()) : "");
         TextField logo = new TextField(isEdit ? nz(existing.getLogoUrl()) : "");
         TextArea desc = new TextArea(isEdit ? nz(existing.getDescription()) : "");
+
         name.setPromptText("Ví dụ: Apple");
         country.setPromptText("Ví dụ: Mỹ");
-        logo.setPromptText("Tùy chọn, ví dụ: images/brands/apple.png");
+        logo.setPromptText("Chưa chọn logo...");
+        logo.setEditable(false);
         desc.setPromptText("Mô tả ngắn về thương hiệu");
         desc.setPrefRowCount(3);
         desc.setWrapText(true);
 
+        // Khung xem trước logo + nút Chọn ảnh từ máy
+        ImageView preview = new ImageView();
+        preview.setFitWidth(44);
+        preview.setFitHeight(44);
+        preview.setPreserveRatio(true);
+        preview.setClip(new Circle(22, 22, 22));
+        if (isEdit) {
+            Image initImg = resolveBrandLogo(existing);
+            if (initImg != null) preview.setImage(initImg);
+        }
+
+        Button btnChooseLogo = new Button("Chọn ảnh...");
+        btnChooseLogo.getStyleClass().add("crud-btn-outline");
+        btnChooseLogo.setOnAction(ev -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Chọn logo thương hiệu");
+            chooser.getExtensionFilters().add(
+                    new FileChooser.ExtensionFilter("Hình ảnh (*.png, *.jpg, *.jpeg, *.webp)", "*.png", "*.jpg", "*.jpeg", "*.webp")
+            );
+            File chosen = chooser.showOpenDialog(panels.getScene().getWindow());
+            if (chosen == null) return;
+
+            try {
+                String origName = chosen.getName();
+                String ext = origName.contains(".") ? origName.substring(origName.lastIndexOf('.')) : ".png";
+                String slug = toSlug(name.getText());
+                String fileName = (slug.isBlank() ? "brand_" + System.currentTimeMillis() : slug + "_" + (System.currentTimeMillis() % 10000)) + ext;
+
+                Path targetDir = Paths.get("src", "main", "resources", "images", "brands");
+                Files.createDirectories(targetDir);
+                Path targetFile = targetDir.resolve(fileName);
+                Files.copy(chosen.toPath(), targetFile, StandardCopyOption.REPLACE_EXISTING);
+
+                String relativePath = BRAND_IMAGE_DIR + fileName;
+                logo.setText(relativePath);
+                preview.setImage(new Image(targetFile.toUri().toString(), 80, 80, true, true));
+            } catch (IOException ex) {
+                showError("Không thể lưu file logo: " + ex.getMessage());
+            }
+        });
+
+        Button btnClearLogo = new Button("Xóa");
+        btnClearLogo.getStyleClass().add("crud-btn-outline");
+        btnClearLogo.setOnAction(ev -> {
+            logo.clear();
+            preview.setImage(null);
+        });
+
+        HBox logoPickerBox = new HBox(8, preview, logo, btnChooseLogo, btnClearLogo);
+        logoPickerBox.setAlignment(Pos.CENTER_LEFT);
+        HBox.setHgrow(logo, Priority.ALWAYS);
+
         GridPane form = newForm();
         addRow(form, 0, "Tên thương hiệu *", name);
         addRow(form, 1, "Quốc gia *", country);
-        addRow(form, 2, "Logo", logo);
+        addRow(form, 2, "Logo", logoPickerBox);
         addRow(form, 3, "Mô tả", desc);
 
         Label error = newErrorLabel();
@@ -146,7 +206,7 @@ public class BrandCategoryController {
                     try {
                         if (isEdit) brandBUS.updateBrand(dto);
                         else brandBUS.addBrand(dto);
-                        return null;                       // null = thành công
+                        return null;
                     } catch (BusinessException e) {
                         return e.getMessage();
                     } catch (RuntimeException e) {
@@ -176,8 +236,8 @@ public class BrandCategoryController {
     private void buildCategoryPanel() {
         categoryPanel = new CrudPanel<CategoryDTO>("DANH MỤC", "Thêm danh mục",
                 "Tìm kiếm danh mục...", "danh mục", 5,
-                c -> c.getCategoryName() + " " + nz(c.getDescription())); 
-        categoryPanel.getStyleClass().add("category-panel");  
+                c -> c.getCategoryName() + " " + nz(c.getDescription()));
+        categoryPanel.getStyleClass().add("category-panel");
 
         categoryPanel.addIndexColumn(50);
         categoryPanel.addTextColumn("TÊN DANH MỤC", 150, CategoryDTO::getCategoryName);
@@ -276,7 +336,6 @@ public class BrandCategoryController {
             view.setClip(new Circle(size / 2, size / 2, size / 2));
             box.getChildren().add(view);
         } else {
-            // Chưa có ảnh: hiện chữ cái đầu của tên thương hiệu
             String text = nz(brand.getBrandName());
             Label letter = new Label(text.isEmpty() ? "?" : text.substring(0, 1).toUpperCase());
             letter.getStyleClass().add("crud-logo-letter");
@@ -305,13 +364,13 @@ public class BrandCategoryController {
 
         String slug = toSlug(brand.getBrandName());
         if (!slug.isBlank()) {
-            for (String ext : new String[]{".png", ".jpg", ".jpeg"}) {
+            for (String ext : new String[]{".png", ".jpg", ".jpeg", ".webp"}) {
                 candidates.add(BRAND_IMAGE_DIR + slug + ext);
             }
         }
 
         for (String candidate : candidates) {
-            Image loaded = loadLogoFromResource(candidate);
+            Image loaded = loadLogoImage(candidate);
             if (loaded != null) {
                 brandLogoCache.put(cacheKey, loaded);
                 return loaded;
@@ -322,11 +381,19 @@ public class BrandCategoryController {
         return null;
     }
 
-    // logo_url là đường dẫn trong resources, ví dụ "images/brands/apple.png"
-    private Image loadLogoFromResource(String path) {
+    private Image loadLogoImage(String path) {
         if (path == null || path.isBlank()) return null;
         String p = path.trim();
         if (p.startsWith("/")) p = p.substring(1);
+
+        // 1. Ưu tiên đọc từ thư mục src/main/resources để ảnh mới chọn hiện ngay không cần rebuild
+        Path localFile = Paths.get("src", "main", "resources").resolve(p);
+        if (Files.exists(localFile)) {
+            Image img = new Image(localFile.toUri().toString(), 80, 80, true, true);
+            if (!img.isError()) return img;
+        }
+
+        // 2. Fallback đọc từ classpath resources
         try (InputStream in = getClass().getResourceAsStream("/" + p)) {
             if (in == null) return null;
             Image img = new Image(in, 80, 80, true, true);
@@ -349,10 +416,6 @@ public class BrandCategoryController {
     // HỘP THOẠI VÀ HÀM PHỤ
     // =====================================================
 
-    /**
-     * Mở hộp thoại. onSave trả về null nếu lưu thành công, hoặc nội dung lỗi để hiện trong hộp thoại.
-     * Trả về true nếu người dùng đã lưu thành công.
-     */
     private boolean showForm(String title, String saveText, Region content, Label error,
                              Supplier<String> onSave) {
         Dialog<ButtonType> dlg = new Dialog<>();
@@ -362,14 +425,13 @@ public class BrandCategoryController {
         DialogPane pane = dlg.getDialogPane();
         pane.getStylesheets().add(CrudPanel.STYLESHEET);
         pane.getStyleClass().add("crud-dialog");
-        content.setPrefWidth(440);
+        content.setPrefWidth(460);
         pane.setContent(content);
 
         ButtonType saveType = new ButtonType(saveText, ButtonBar.ButtonData.OK_DONE);
         ButtonType cancelType = new ButtonType("Hủy", ButtonBar.ButtonData.CANCEL_CLOSE);
         pane.getButtonTypes().addAll(saveType, cancelType);
 
-        // Bấm Lưu: gọi onSave, nếu có lỗi thì giữ hộp thoại mở và hiện lỗi
         Button saveBtn = (Button) pane.lookupButton(saveType);
         saveBtn.addEventFilter(ActionEvent.ACTION, ev -> {
             String msg = onSave.get();
@@ -393,7 +455,6 @@ public class BrandCategoryController {
         return alert.showAndWait().filter(b -> b == yes).isPresent();
     }
 
-    // Bọc trong runLater để không bị lỗi khi gọi lúc màn hình đang được nạp
     private void showError(String message) {
         Platform.runLater(() -> {
             Alert alert = new Alert(Alert.AlertType.ERROR, message, ButtonType.OK);

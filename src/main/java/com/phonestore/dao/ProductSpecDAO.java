@@ -225,7 +225,7 @@ public class ProductSpecDAO {
     /** Phiên bản đã nằm trong đơn hàng hoặc có lịch sử kho khác "Tồn kho ban đầu" chưa. */
     public boolean hasHistory(int specId) throws SQLException {
         String sql = "SELECT EXISTS(SELECT 1 FROM OrderDetails WHERE spec_id = ?) "
-                + "OR EXISTS(SELECT 1 FROM Inventory WHERE spec_id = ? AND notes <> ?)";
+                + "OR EXISTS(SELECT 1 FROM Inventory WHERE spec_id = ? AND (notes IS NULL OR notes <> ?))";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, specId);

@@ -21,21 +21,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * Truy cập bảng Orders và OrderDetails.
- *
- * Các hàm ghi nhiều bảng (createOrder, cancelOrder) chạy trong MỘT transaction, thành công cả hoặc
- * không có gì. DAO không tính tiền hay kiểm tra nghiệp vụ: việc đó của OrderBUS.
- */
 public class OrderDAO {
 
-    /** Giữ lại tên cũ cho mã đã dùng nó; nên dùng OrderConstants.INVENTORY_OUT. */
     public static final String TRANSACTION_TYPE_OUT = OrderConstants.INVENTORY_OUT;
 
-    /** SELECT và JOIN dùng chung cho danh sách và chi tiết một đơn (đã kèm tên khách và tên nhân viên). */
+    // Ưu tiên lấy tên & SĐT trực tiếp từ bảng Customers (đã tách khỏi Users), fallback sang Users nếu dữ liệu cũ
     private static final String LIST_SELECT =
-            "SELECT o.order_id, o.order_date, o.customer_id, cu.full_name AS customer_name, "
-                    + "cu.phone AS customer_phone, o.staff_id, su.full_name AS staff_name, o.total_amount, "
+            "SELECT o.order_id, o.order_date, o.customer_id, "
+                    + "COALESCE(NULLIF(c.full_name, ''), cu.full_name) AS customer_name, "
+                    + "COALESCE(NULLIF(c.phone, ''), cu.phone) AS customer_phone, "
+                    + "o.staff_id, su.full_name AS staff_name, o.total_amount, "
                     + "o.payment_method, o.payment_status, o.order_status, o.delivery_date, o.notes "
                     + "FROM Orders o "
                     + "LEFT JOIN Customers c ON c.customer_id = o.customer_id "
@@ -45,18 +40,9 @@ public class OrderDAO {
 
     // ================================================================ tạo đơn
 
-    /**
-     * Lưu đơn hàng trong một transaction: thêm Orders, thêm OrderDetails, trừ stock_quantity (chỉ trừ nếu
-     * còn đủ hàng), ghi Inventory "Xuất kho", cộng Customers.total_spent. Lỗi ở bước nào thì rollback hết.
-     * Trả về order_id mới.
-     *
-     * @throws OutOfStockException nếu có phiên bản không còn đủ hàng khi trừ kho
-     * @throws SQLException        lỗi SQL (kể cả khách hàng / nhân viên không tồn tại: vi phạm khóa ngoại)
-     */
     public int createOrder(OrderDTO order, List<OrderDetailDTO> details)
             throws SQLException, OutOfStockException {
 
-        // Luôn xử lý theo thứ tự spec_id tăng dần để hai đơn cùng lúc không khóa chéo nhau (deadlock)
         List<OrderDetailDTO> sorted = new ArrayList<>(details);
         sorted.sort(Comparator.comparingInt(OrderDetailDTO::getSpecId));
 
@@ -73,8 +59,9 @@ public class OrderDAO {
                             "Bán hàng - đơn #" + orderId);
                 }
 
+                // Cập nhật tổng chi tiêu & tự động nâng hạng thành viên
                 if (order.getCustomerId() != null) {
-                    changeTotalSpent(conn, order.getCustomerId(), order.getTotalAmount());
+                    changeTotalSpentAndTier(conn, order.getCustomerId(), order.getTotalAmount());
                 }
 
                 conn.commit();
@@ -83,14 +70,13 @@ public class OrderDAO {
                 rollbackQuietly(conn, e);
                 throw e;
             } finally {
-                conn.setAutoCommit(true);   // trả kết nối về pool ở trạng thái mặc định
+                conn.setAutoCommit(true);
             }
         }
     }
 
     // ================================================================ đọc đơn
 
-    /** Danh sách đơn theo bộ lọc, mới nhất trước. Filter null = tất cả. */
     public List<OrderListItemDTO> search(OrderFilter f) throws SQLException {
         StringBuilder sql = new StringBuilder(LIST_SELECT).append("WHERE 1 = 1");
         List<Object> params = new ArrayList<>();
@@ -113,18 +99,20 @@ public class OrderDAO {
                 params.add(Timestamp.valueOf(f.getFromDate().atStartOfDay()));
             }
             if (f.getToDate() != null) {
-                sql.append(" AND o.order_date < ?");   // hết ngày toDate = đầu ngày kế tiếp
+                sql.append(" AND o.order_date < ?");
                 params.add(Timestamp.valueOf(f.getToDate().plusDays(1).atStartOfDay()));
             }
             if (f.getKeyword() != null && !f.getKeyword().isBlank()) {
                 String keyword = f.getKeyword().trim();
                 String like = "%" + escapeLike(keyword) + "%";
                 if (keyword.matches("\\d{1,9}")) {
-                    sql.append(" AND (o.order_id = ? OR cu.phone LIKE ? OR cu.full_name LIKE ?)");
+                    sql.append(" AND (o.order_id = ? OR c.phone LIKE ? OR c.full_name LIKE ? OR cu.phone LIKE ? OR cu.full_name LIKE ?)");
                     params.add(Integer.parseInt(keyword));
                 } else {
-                    sql.append(" AND (cu.phone LIKE ? OR cu.full_name LIKE ?)");
+                    sql.append(" AND (c.phone LIKE ? OR c.full_name LIKE ? OR cu.phone LIKE ? OR cu.full_name LIKE ?)");
                 }
+                params.add(like);
+                params.add(like);
                 params.add(like);
                 params.add(like);
             }
@@ -146,7 +134,6 @@ public class OrderDAO {
         return result;
     }
 
-    /** Một đơn theo mã. Trả về null nếu không có. */
     public OrderListItemDTO findListItemById(int orderId) throws SQLException {
         String sql = LIST_SELECT + "WHERE o.order_id = ?";
         try (Connection conn = DBConnection.getConnection();
@@ -158,7 +145,6 @@ public class OrderDAO {
         }
     }
 
-    /** Các dòng hàng của một đơn, kèm tên sản phẩm. */
     public List<OrderDetailItemDTO> findItems(int orderId) throws SQLException {
         String sql = "SELECT od.order_detail_id, od.spec_id, p.name AS product_name, s.storage, s.color, "
                 + "od.quantity, od.unit_price, od.discount_percent, od.subtotal "
@@ -189,7 +175,6 @@ public class OrderDAO {
         return result;
     }
 
-    /** Địa chỉ khách hàng dạng "địa chỉ, thành phố" (dùng cho hóa đơn). Null nếu không có khách. */
     public String findCustomerAddress(int customerId) throws SQLException {
         String sql = "SELECT address, city FROM Customers WHERE customer_id = ?";
         try (Connection conn = DBConnection.getConnection();
@@ -203,11 +188,6 @@ public class OrderDAO {
 
     // ================================================================ cập nhật trạng thái
 
-    /**
-     * Đổi trạng thái đơn từ expectedCurrent sang newStatus. Chỉ đổi nếu đơn VẪN đang ở expectedCurrent,
-     * nên hai người cùng thao tác thì chỉ một người thành công. Sang "Hoàn thành" thì ghi ngày giao.
-     * Trả về false nếu không đổi được (đơn không tồn tại hoặc trạng thái đã khác).
-     */
     public boolean updateOrderStatus(int orderId, String expectedCurrent, String newStatus) throws SQLException {
         String sql = "UPDATE Orders SET order_status = ?, "
                 + "delivery_date = CASE WHEN ? = ? THEN NOW() ELSE delivery_date END "
@@ -223,7 +203,6 @@ public class OrderDAO {
         }
     }
 
-    /** Đổi trạng thái thanh toán, cũng chỉ khi trạng thái hiện tại đúng như expectedCurrent. */
     public boolean updatePaymentStatus(int orderId, String expectedCurrent, String newStatus) throws SQLException {
         String sql = "UPDATE Orders SET payment_status = ? WHERE order_id = ? AND payment_status = ?";
         try (Connection conn = DBConnection.getConnection();
@@ -235,12 +214,6 @@ public class OrderDAO {
         }
     }
 
-    /**
-     * Hủy đơn trong một transaction: đổi trạng thái thành "Đã hủy" (đơn đã thanh toán thì thành
-     * "Đã hoàn tiền"), hoàn lại tồn kho, ghi Inventory "Nhập kho", trừ lại Customers.total_spent.
-     * Chỉ hủy được đơn đang "Chờ xử lý" hoặc "Đang giao".
-     * Trả về false (không thay đổi gì) nếu đơn không tồn tại hoặc không còn hủy được.
-     */
     public boolean cancelOrder(int orderId) throws SQLException {
         try (Connection conn = DBConnection.getConnection()) {
             conn.setAutoCommit(false);
@@ -278,7 +251,6 @@ public class OrderDAO {
                     ps.executeUpdate();
                 }
 
-                // Hoàn kho theo thứ tự spec_id tăng dần (cùng thứ tự khóa với createOrder)
                 List<int[]> lines = new ArrayList<>();
                 try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT spec_id, quantity FROM OrderDetails WHERE order_id = ? ORDER BY spec_id")) {
@@ -291,16 +263,21 @@ public class OrderDAO {
                 }
                 for (int[] line : lines) {
                     try (PreparedStatement ps = conn.prepareStatement(
-                            "UPDATE ProductSpecs SET stock_quantity = stock_quantity + ? WHERE spec_id = ?")) {
+                            "UPDATE ProductSpecs SET "
+                                    + "stock_quantity = stock_quantity + ?, "
+                                    + "status = CASE WHEN (stock_quantity + ?) > 0 AND status = 'Hết hàng' THEN 'Đang bán' ELSE status END "
+                                    + "WHERE spec_id = ?")) {
                         ps.setInt(1, line[1]);
-                        ps.setInt(2, line[0]);
+                        ps.setInt(2, line[1]);
+                        ps.setInt(3, line[0]);
                         ps.executeUpdate();
                     }
                     insertInventory(conn, line[0], line[1], 0, OrderConstants.INVENTORY_IN, "Hủy đơn #" + orderId);
                 }
 
+                // Trừ tổng chi tiêu & hạ hạng thành viên nếu không còn đủ mốc
                 if (customerId != null) {
-                    changeTotalSpent(conn, customerId, total.negate());
+                    changeTotalSpentAndTier(conn, customerId, total.negate());
                 }
 
                 conn.commit();
@@ -317,8 +294,11 @@ public class OrderDAO {
     // ---------------------------------------------------------------- các bước trong transaction
 
     private int insertOrder(Connection conn, OrderDTO o) throws SQLException {
-        // delivery_date và order_date để MySQL tự điền (mặc định)
-        String sql = "INSERT INTO Orders(customer_id, staff_id, total_amount, payment_method, "
+        boolean isCompletedNow = OrderConstants.ORDER_STATUS_COMPLETED.equals(o.getOrderStatus());
+        String sql = isCompletedNow
+                ? "INSERT INTO Orders(customer_id, staff_id, total_amount, payment_method, "
+                + "payment_status, order_status, delivery_date, notes) VALUES (?, ?, ?, ?, ?, ?, NOW(), ?)"
+                : "INSERT INTO Orders(customer_id, staff_id, total_amount, payment_method, "
                 + "payment_status, order_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             setNullableInt(ps, 1, o.getCustomerId());
@@ -352,36 +332,30 @@ public class OrderDAO {
         }
     }
 
-    /**
-     * Trừ kho bằng một câu UPDATE có điều kiện "còn đủ hàng". Nếu hai người mua món cuối cùng
-     * cùng lúc thì chỉ một người trừ được, người kia nhận 0 dòng được cập nhật => hết hàng.
-     */
     private void decreaseStock(Connection conn, int specId, int quantity)
             throws SQLException, OutOfStockException {
-        String sql = "UPDATE ProductSpecs SET stock_quantity = stock_quantity - ? "
+        String sql = "UPDATE ProductSpecs SET "
+                + "stock_quantity = stock_quantity - ?, "
+                + "status = CASE WHEN (stock_quantity - ?) = 0 AND status = 'Đang bán' THEN 'Hết hàng' ELSE status END "
                 + "WHERE spec_id = ? AND stock_quantity >= ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, quantity);
-            ps.setInt(2, specId);
-            ps.setInt(3, quantity);
+            ps.setInt(2, quantity);
+            ps.setInt(3, specId);
+            ps.setInt(4, quantity);
             if (ps.executeUpdate() == 0) {
                 throw new OutOfStockException(specId);
             }
         }
     }
 
-    /**
-     * Khóa dòng ProductSpecs tương ứng để tránh deadlock khi nhiều transaction cùng insert OrderDetails
-     * (FK check giữ shared lock) rồi đồng thời nâng cấp sang update stock.
-     */
     private void lockSpecRowForUpdate(Connection conn, int specId) throws SQLException {
         try (PreparedStatement ps = conn.prepareStatement(
                 "SELECT spec_id FROM ProductSpecs WHERE spec_id = ? FOR UPDATE")) {
             ps.setInt(1, specId);
             try (ResultSet rs = ps.executeQuery()) {
-                // Nếu không có dòng thì để insertDetail ném lỗi FK như hành vi hiện tại.
                 if (rs.next()) {
-                    // no-op
+                    // lock row
                 }
             }
         }
@@ -401,12 +375,26 @@ public class OrderDAO {
         }
     }
 
-    /** Cộng (amount dương) hoặc trừ (amount âm) tổng chi tiêu của khách; không để xuống dưới 0. */
-    private void changeTotalSpent(Connection conn, int customerId, BigDecimal amount) throws SQLException {
-        String sql = "UPDATE Customers SET total_spent = GREATEST(total_spent + ?, 0) WHERE customer_id = ?";
+    /**
+     * Cộng/trừ tổng chi tiêu của khách và đồng thời cập nhật lại membership_level theo đúng mốc
+     * (Platinum >= 50tr, Gold >= 25tr, Silver >= 10tr, Bronze < 10tr).
+     */
+    private void changeTotalSpentAndTier(Connection conn, int customerId, BigDecimal amount) throws SQLException {
+        String sql = "UPDATE Customers SET "
+                + "total_spent = GREATEST(total_spent + ?, 0), "
+                + "membership_level = CASE "
+                + "  WHEN GREATEST(total_spent + ?, 0) >= 50000000 THEN 'Platinum' "
+                + "  WHEN GREATEST(total_spent + ?, 0) >= 25000000 THEN 'Gold' "
+                + "  WHEN GREATEST(total_spent + ?, 0) >= 10000000 THEN 'Silver' "
+                + "  ELSE 'Bronze' "
+                + "END "
+                + "WHERE customer_id = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setBigDecimal(1, amount);
-            ps.setInt(2, customerId);
+            ps.setBigDecimal(2, amount);
+            ps.setBigDecimal(3, amount);
+            ps.setBigDecimal(4, amount);
+            ps.setInt(5, customerId);
             ps.executeUpdate();
         }
     }
@@ -441,12 +429,10 @@ public class OrderDAO {
         }
     }
 
-    /** Thoát các ký tự đặc biệt của LIKE để từ khóa chứa % hoặc _ vẫn tìm đúng. */
     private static String escapeLike(String s) {
         return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
-    /** Rollback; nếu rollback cũng lỗi thì gắn vào lỗi gốc, không làm mất lỗi gốc. */
     private static void rollbackQuietly(Connection conn, Exception original) {
         try {
             conn.rollback();

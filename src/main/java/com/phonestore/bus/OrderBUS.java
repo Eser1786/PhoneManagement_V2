@@ -27,23 +27,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Nghiệp vụ đơn hàng: tạo đơn, xem và lọc đơn, hóa đơn để in, đổi trạng thái, thanh toán, hủy đơn.
- *
- * Quyền: xem đơn cần view_orders; tạo, đổi trạng thái, thanh toán, hủy cần process_orders.
- * Mọi lỗi là BusinessException với thông điệp tiếng Việt, GUI hiển thị trực tiếp.
- *
- * Các hàm GUI hay dùng:
- *   createOrder(...)                        màn hình bán hàng
- *   searchOrders(filter)                    danh sách đơn (lọc theo trạng thái, ngày, khách, từ khóa)
- *   getOrdersByCustomer(customerId)         lịch sử mua của một khách
- *   getOrderItems(orderId), getInvoice(id)  chi tiết đơn / dữ liệu để in hóa đơn
- *   getNextStatuses(current)                các trạng thái được phép chuyển tới (bật/tắt nút)
- *   updateOrderStatus / markAsPaid / cancelOrder
- */
 public class OrderBUS {
 
-    // Giữ các hằng số cũ làm lối tắt; giá trị thật nằm ở OrderConstants
     public static final String PAYMENT_CASH = OrderConstants.PAYMENT_CASH;
     public static final String PAYMENT_TRANSFER = OrderConstants.PAYMENT_TRANSFER;
     public static final String PAYMENT_CARD = OrderConstants.PAYMENT_CARD;
@@ -52,7 +37,6 @@ public class OrderBUS {
     public static final String PAYMENT_STATUS_UNPAID = OrderConstants.PAYMENT_STATUS_UNPAID;
     public static final String ORDER_STATUS_PENDING = OrderConstants.ORDER_STATUS_PENDING;
 
-    /** Trạng thái của ProductSpecs cho phép bán. */
     static final String SPEC_STATUS_ON_SALE = "Đang bán";
 
     private static final BigDecimal HUNDRED = new BigDecimal("100");
@@ -69,7 +53,6 @@ public class OrderBUS {
         this(new OrderDAO(), new ProductSpecDAO(), new ProductDAO(), new AuthBUS());
     }
 
-    /** Dùng cho test: truyền DAO giả. */
     public OrderBUS(OrderDAO orderDAO, ProductSpecDAO specDAO, ProductDAO productDAO, AuthBUS authBUS) {
         this.orderDAO = orderDAO;
         this.specDAO = specDAO;
@@ -79,18 +62,18 @@ public class OrderBUS {
 
     // ================================================================ tạo đơn
 
-    /**
-     * Tạo đơn hàng.
-     *
-     * @param customerId    mã khách hàng, null nếu là khách vãng lai (khi đó không cộng total_spent)
-     * @param staffId       mã nhân viên lập đơn, có thể null
-     * @param paymentMethod một trong PAYMENT_METHODS
-     * @param notes         ghi chú, có thể null
-     * @param items         các dòng hàng: chỉ cần specId, quantity, discountPercent (giá do BUS lấy từ database)
-     * @return đơn vừa tạo (có orderId, totalAmount và các trạng thái ban đầu)
-     */
+    /** Tạo đơn hàng đặt trước (mặc định Chưa thanh toán / Chờ xử lý). */
     public OrderDTO createOrder(Integer customerId, Integer staffId, String paymentMethod,
                                 String notes, List<OrderDetailDTO> items) {
+        return createOrder(customerId, staffId, paymentMethod, notes, items, false);
+    }
+
+    /**
+     * Tạo đơn hàng.
+     * @param paidImmediately true khi bán trực tiếp tại quầy POS (khách đã trả tiền & nhận máy ngay).
+     */
+    public OrderDTO createOrder(Integer customerId, Integer staffId, String paymentMethod,
+                                String notes, List<OrderDetailDTO> items, boolean paidImmediately) {
         authBUS.requirePermission(PermissionNames.PROCESS_ORDERS);
 
         if (items == null || items.isEmpty()) {
@@ -116,8 +99,13 @@ public class OrderBUS {
             order.setStaffId(staffId);
             order.setTotalAmount(total);
             order.setPaymentMethod(paymentMethod);
-            order.setPaymentStatus(OrderConstants.PAYMENT_STATUS_UNPAID);
-            order.setOrderStatus(OrderConstants.ORDER_STATUS_PENDING);
+            if (paidImmediately) {
+                order.setPaymentStatus(OrderConstants.PAYMENT_STATUS_PAID);
+                order.setOrderStatus(OrderConstants.ORDER_STATUS_COMPLETED);
+            } else {
+                order.setPaymentStatus(OrderConstants.PAYMENT_STATUS_UNPAID);
+                order.setOrderStatus(OrderConstants.ORDER_STATUS_PENDING);
+            }
             order.setNotes(notes == null || notes.isBlank() ? null : notes.trim());
 
             order.setOrderId(orderDAO.createOrder(order, details));
@@ -133,10 +121,6 @@ public class OrderBUS {
         }
     }
 
-    /**
-     * Thành tiền của một dòng = đơn giá × số lượng × (100 − chiết khấu%) / 100,
-     * làm tròn đến đồng (HALF_UP).
-     */
     public static BigDecimal calculateSubtotal(BigDecimal unitPrice, int quantity, BigDecimal discountPercent) {
         BigDecimal discount = discountPercent == null ? BigDecimal.ZERO : discountPercent;
         return unitPrice
@@ -147,7 +131,6 @@ public class OrderBUS {
 
     // ================================================================ xem đơn
 
-    /** Danh sách đơn theo bộ lọc, mới nhất trước. Filter null hoặc rỗng = tất cả. */
     public List<OrderListItemDTO> searchOrders(OrderFilter filter) {
         authBUS.requirePermission(PermissionNames.VIEW_ORDERS);
 
@@ -170,7 +153,6 @@ public class OrderBUS {
         }
     }
 
-    /** Lịch sử mua của một khách hàng, mới nhất trước. */
     public List<OrderListItemDTO> getOrdersByCustomer(int customerId) {
         Validator.requireSelected(customerId, "khách hàng");
         OrderFilter filter = new OrderFilter();
@@ -178,13 +160,11 @@ public class OrderBUS {
         return searchOrders(filter);
     }
 
-    /** Thông tin một đơn hàng. Ném lỗi nếu không tồn tại. */
     public OrderListItemDTO getOrder(int orderId) {
         authBUS.requirePermission(PermissionNames.VIEW_ORDERS);
         return loadOrder(orderId);
     }
 
-    /** Các dòng hàng của một đơn (kèm tên sản phẩm). */
     public List<OrderDetailItemDTO> getOrderItems(int orderId) {
         authBUS.requirePermission(PermissionNames.VIEW_ORDERS);
         try {
@@ -194,10 +174,6 @@ public class OrderBUS {
         }
     }
 
-    /**
-     * Dữ liệu đầy đủ để in hóa đơn (đơn, địa chỉ khách, các dòng hàng, tiền hàng, giảm giá, tổng).
-     * Dùng InvoiceFormatter.toText(invoice) để có bản in dạng chữ.
-     */
     public InvoiceDTO getInvoice(int orderId) {
         authBUS.requirePermission(PermissionNames.VIEW_ORDERS);
         OrderListItemDTO order = loadOrder(orderId);
@@ -226,14 +202,12 @@ public class OrderBUS {
 
     // ================================================================ đổi trạng thái
 
-    /** Các trạng thái đơn được phép chuyển tới từ trạng thái hiện tại (rỗng nếu đã là trạng thái cuối). */
     public List<String> getNextStatuses(String currentStatus) {
         return OrderConstants.NEXT_ORDER_STATUSES.getOrDefault(currentStatus, List.of());
     }
 
     /**
-     * Chuyển đơn sang trạng thái mới (Đang giao, Hoàn thành hoặc Đã hủy). Chuyển sang Đã hủy tương đương
-     * cancelOrder (hoàn kho). Chuyển sang Hoàn thành thì ghi ngày giao.
+     * Chuyển đơn sang trạng thái mới. Bắt buộc đơn phải "Đã thanh toán" mới được chuyển sang "Hoàn thành".
      */
     public void updateOrderStatus(int orderId, String newStatus) {
         authBUS.requirePermission(PermissionNames.PROCESS_ORDERS);
@@ -249,6 +223,13 @@ public class OrderBUS {
         if (!getNextStatuses(current).contains(newStatus)) {
             throw new BusinessException("Không thể chuyển đơn hàng từ \"" + current + "\" sang \"" + newStatus + "\"");
         }
+
+        // Quy định P1: Không cho phép hoàn thành đơn hàng chưa thanh toán
+        if (OrderConstants.ORDER_STATUS_COMPLETED.equals(newStatus)
+                && !OrderConstants.PAYMENT_STATUS_PAID.equals(order.getPaymentStatus())) {
+            throw new BusinessException("Đơn hàng chưa thanh toán, vui lòng xác nhận thu tiền trước khi hoàn thành đơn.");
+        }
+
         try {
             if (!orderDAO.updateOrderStatus(orderId, current, newStatus)) {
                 throw new BusinessException(STALE_MESSAGE);
@@ -258,7 +239,6 @@ public class OrderBUS {
         }
     }
 
-    /** Đánh dấu đơn đã thanh toán. Chỉ áp dụng cho đơn chưa thanh toán và chưa hủy. */
     public void markAsPaid(int orderId) {
         authBUS.requirePermission(PermissionNames.PROCESS_ORDERS);
         OrderListItemDTO order = loadOrder(orderId);
@@ -279,10 +259,6 @@ public class OrderBUS {
         }
     }
 
-    /**
-     * Hủy đơn: hoàn lại tồn kho, ghi lịch sử kho, trừ lại tổng chi tiêu của khách, đơn đã thanh toán
-     * chuyển thành "Đã hoàn tiền". Chỉ hủy được đơn "Chờ xử lý" hoặc "Đang giao".
-     */
     public void cancelOrder(int orderId) {
         authBUS.requirePermission(PermissionNames.PROCESS_ORDERS);
         OrderListItemDTO order = loadOrder(orderId);
@@ -316,7 +292,6 @@ public class OrderBUS {
         }
     }
 
-    /** Kiểm tra một dòng GUI gửi lên và dựng dòng chuẩn (giá lấy từ database). */
     private OrderDetailDTO buildLine(OrderDetailDTO item, Set<Integer> seenSpecs) throws SQLException {
         if (item.getQuantity() <= 0) {
             throw new BusinessException("Số lượng phải lớn hơn 0");
@@ -345,13 +320,12 @@ public class OrderBUS {
         OrderDetailDTO line = new OrderDetailDTO();
         line.setSpecId(spec.getSpecId());
         line.setQuantity(item.getQuantity());
-        line.setUnitPrice(spec.getPrice());          // giá lấy từ database, bỏ qua giá GUI gửi
+        line.setUnitPrice(spec.getPrice());
         line.setDiscountPercent(discount);
         line.setSubtotal(calculateSubtotal(spec.getPrice(), item.getQuantity(), discount));
         return line;
     }
 
-    /** Tên dễ đọc của một phiên bản, ví dụ "iPhone 15 Pro 128GB Titan tự nhiên". */
     private String describe(ProductSpecDTO spec) throws SQLException {
         ProductDTO product = productDAO.findById(spec.getProductId());
         String name = product == null ? "Sản phẩm #" + spec.getProductId() : product.getName();
